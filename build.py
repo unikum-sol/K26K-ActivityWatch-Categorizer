@@ -78,7 +78,8 @@ def main():
 
     exe = DIST / f"{NAME}.exe"
     digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    (DIST / f"{NAME}.exe.sha256").write_text(f"{digest}  {exe.name}\n", encoding="ascii")
+    # LF line ending, so "sha256sum -c" also works on Linux / Git Bash
+    (DIST / f"{NAME}.exe.sha256").write_bytes(f"{digest}  {exe.name}\n".encode("ascii"))
     size = exe.stat().st_size / 1024 / 1024
     print(f"\nBuilt {exe} ({size:.1f} MB), version {ver}\nSHA-256: {digest}")
 
