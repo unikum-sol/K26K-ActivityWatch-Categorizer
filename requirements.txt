@@ -1,0 +1,3 @@
+# The free "Web" engine needs nothing beyond Python 3.9+ (stdlib only).
+# Optional, only for the "Claude AI" engine:
+anthropic

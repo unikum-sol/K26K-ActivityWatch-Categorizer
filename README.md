@@ -1,0 +1,104 @@
+# AW AutoCat
+
+Automatically sorts **uncategorized** time in [ActivityWatch](https://github.com/ActivityWatch/activitywatch)
+into categories. It looks at every program that still shows up as *Uncategorized*, finds out what it is
+(local Windows info + internet), suggests a category, and writes the rules into ActivityWatch for you.
+
+*Deutsche Anleitung weiter unten.*
+
+## Start
+
+Requirements: Windows, Python 3.9+ and a running ActivityWatch (http://localhost:5600).
+
+- Double-click **`AW-AutoCat.pyw`** (or `start.bat`) – opens the window.
+- Click **Scan**. The table shows each uncategorized program, its time and a suggestion.
+  - green = high confidence, yellow = medium, red = low, grey = nothing found
+  - High/medium rows are ticked automatically. Click the box in the *Apply* column to change that.
+  - Pick another category at the bottom and click **Set** (or choose `➕ ...` for a new one, e.g. `Media > Games`).
+  - **Ignore program** hides a program in future scans.
+- Click **Write to ActivityWatch**. A backup of your categories is saved to `backups\` first.
+  Reload the ActivityWatch web UI (F5).
+
+Language: English by default, switch to German at the top right (or `python aw_autocat.py --lang de`).
+
+## How it recognizes programs
+
+1. **Known programs** (browsers, Windows tools, Office, Discord, Steam, ...) and installers.
+2. **Local Windows info**: install path (e.g. `...\Emulators\...` or `...\SomeGame\...`),
+   product name and company of the exe (Windows MuiCache + running processes), window titles.
+3. **Internet** (free, no account): Wikidata, Wikipedia, DuckDuckGo and **GitHub** (repository
+   description and topics – good for small tools that have no Wikipedia page) for the program/folder name.
+   GitHub allows only 10 searches per minute without a login, so the first scan of many unknown programs
+   can take a few minutes; results are cached. Optional: put a GitHub token (no permissions needed) into
+   `config.json` as `"github_token"` or into the environment variable `GITHUB_TOKEN` to make it faster.
+4. **Related programs**: `mygame-launcher.exe` gets the category of `mygame.exe` – also if `mygame.exe` was categorized in an earlier run.
+
+The rule added to a category is an exact match on the exe name, e.g. `^mygame[.]exe$`
+(no backslashes on purpose – ActivityWatch's query engine does not unescape them).
+Existing categories are reused when possible (e.g. "Games", "Gaming", "Spiele").
+
+### Optional: Claude AI engine
+
+More accurate for unknown programs (it searches the web itself). Costs a little API money.
+
+```
+pip install anthropic
+ant auth login        # or set ANTHROPIC_API_KEY
+```
+
+Then choose **Engine: Claude AI** in the window. Model and effort are in `config.json`
+(`claude_model`, `claude_effort`).
+
+## Unattended runs
+
+```
+python aw_autocat.py --auto --dry-run   # only show what would be written
+python aw_autocat.py --auto             # write rules with "high" confidence
+```
+
+Output is also appended to `autocat.log`. For a daily run, create a task in the Windows Task Scheduler
+that runs `start.bat --auto`. Set `"auto_min_confidence": "medium"` in `config.json` to be less strict.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `config.json` | settings (created on first start): days, min. minutes, engine, language, ignored programs, `concept_map` |
+| `cache.json` | cached internet lookups |
+| `backups\` | copy of your categories before every write (to undo, send one back to `POST /api/0/settings/classes`) |
+| `autocat.log` | log of `--auto` runs |
+
+`concept_map` forces a kind of program into a category, e.g. `{"games": ["Gaming"], "system": ["System"]}`.
+Kinds: games, programming, ai, browser, office, im, email, video, music, streaming, image, social, remote, system.
+
+**Tip:** close the categories page in the ActivityWatch web UI before writing. If it stays open and you
+press *Save* there later, it can overwrite the new rules with its old copy.
+
+---
+
+# Deutsch
+
+AW AutoCat sortiert **unkategorisierte** Zeit in ActivityWatch automatisch in Kategorien ein.
+
+**Benutzung**
+
+1. `AW-AutoCat.pyw` doppelklicken (oder `start.bat`). Sprache oben rechts auf *Deutsch* stellen.
+2. **Suchen** klicken. Grün = sicher, Gelb = mittel, Rot = unsicher, Grau = nichts gefunden.
+   Sichere und mittlere Vorschläge sind schon angehakt; per Klick auf das Kästchen änderst du das.
+3. Bei Bedarf unten eine andere Kategorie wählen und **Setzen** klicken (`➕ ...` = neue Kategorie, z. B. `Media > Games`).
+4. **In ActivityWatch speichern** – vorher wird automatisch eine Sicherung in `backups\` angelegt.
+   Danach die ActivityWatch-Weboberfläche neu laden (F5).
+
+**Erkennung:** bekannte Programme, Installationspfad/Produktname/Firma aus Windows, Fenstertitel,
+Wikidata/Wikipedia/DuckDuckGo/GitHub (kostenlos; GitHub erlaubt ohne Anmeldung nur 10 Suchen pro Minute, optional schneller mit `github_token` in `config.json`) und verwandte Programme (`mygame-launcher.exe` → wie `mygame.exe`).
+Optional genauer mit der Claude-KI (`pip install anthropic`, dann `ant auth login` oder `ANTHROPIC_API_KEY`).
+
+**Automatisch:** `python aw_autocat.py --auto` schreibt nur sichere Vorschläge (`--dry-run` zeigt sie nur an).
+Für täglich: Windows-Aufgabenplanung mit `start.bat --auto`.
+
+**Tipp:** Die Kategorien-Seite in der ActivityWatch-Weboberfläche vor dem Speichern schließen, sonst kann
+ein späteres Speichern dort die neuen Regeln überschreiben.
+
+## License
+
+GPL-3.0 – see [LICENSE](LICENSE).
