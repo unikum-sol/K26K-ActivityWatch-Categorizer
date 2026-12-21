@@ -63,7 +63,9 @@ def run_auto(dry_run: bool, engine_override=None) -> int:
 
 
 def main():
+    from awcategorizer import __version__
     p = argparse.ArgumentParser(description="Automatically categorize uncategorized ActivityWatch time.")
+    p.add_argument("--version", action="version", version=f"K26K ActivityWatch Categorizer {__version__}")
     p.add_argument("--auto", action="store_true", help="run without window, write high-confidence rules")
     p.add_argument("--dry-run", action="store_true", help="with --auto: only show suggestions")
     p.add_argument("--engine", choices=["web", "claude"], help="override the engine from config.json")

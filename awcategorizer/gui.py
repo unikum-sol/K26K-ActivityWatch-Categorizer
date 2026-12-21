@@ -5,7 +5,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
-from . import claude_engine
+from . import __version__, claude_engine
 from .aw import AWClient, AWError, add_app_to_category
 from .classify import CONF_ORDER, all_category_choices, describe_evidence
 from .config import load_config, save_config
@@ -59,7 +59,7 @@ class App(tk.Tk):
         for w in self.winfo_children():
             w.destroy()
         t = self.t
-        self.title(t("title"))
+        self.title(f'{t("title")} {__version__}')
 
         top = ttk.Frame(self, padding=8)
         top.pack(fill="x")

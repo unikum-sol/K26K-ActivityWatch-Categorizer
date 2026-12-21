@@ -1,10 +1,40 @@
-"""Settings, cache and backup locations (all stored next to the program)."""
+"""Settings, cache and backup locations.
+
+Run from source: next to the program. Run as .exe: next to the .exe if that folder is writable
+(portable), otherwise in %LOCALAPPDATA%\\K26K-ActivityWatch-Categorizer (e.g. when the .exe is in
+Program Files). A bundled .exe must never use its own temporary unpack folder."""
 
 import json
 import os
+import sys
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+APP_DIR_NAME = "K26K-ActivityWatch-Categorizer"
+
+
+def _writable(folder: Path) -> bool:
+    probe = folder / ".write-test"
+    try:
+        probe.write_text("x", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _data_dir() -> Path:
+    if getattr(sys, "frozen", False):  # PyInstaller .exe
+        exe_dir = Path(sys.executable).resolve().parent
+        if _writable(exe_dir):
+            return exe_dir
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        folder = base / APP_DIR_NAME
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+    return Path(__file__).resolve().parent.parent
+
+
+BASE_DIR = _data_dir()
 CONFIG_PATH = BASE_DIR / "config.json"
 CACHE_PATH = BASE_DIR / "cache.json"
 BACKUP_DIR = BASE_DIR / "backups"

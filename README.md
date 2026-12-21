@@ -6,7 +6,19 @@ into categories. It looks at every program that still shows up as *Uncategorized
 
 *Deutsche Anleitung weiter unten.*
 
-## Start
+## Download
+
+Get **`K26K-ActivityWatch-Categorizer.exe`** from the
+[latest release](https://github.com/unikum-sol/K26K-ActivityWatch-Categorizer/releases/latest) and double-click it.
+No Python needed. ActivityWatch must be running (http://localhost:5600).
+
+- The .exe is not code-signed, so Windows SmartScreen may show "Windows protected your PC":
+  click *More info* → *Run anyway*. Each release lists the SHA-256 checksum of the file.
+- Settings, cache and backups are stored next to the .exe (portable). If that folder is not writable
+  (e.g. `C:\Program Files`), they go to `%LOCALAPPDATA%\K26K-ActivityWatch-Categorizer`.
+- `K26K-ActivityWatch-Categorizer.exe --auto` works like `python categorizer.py --auto` (see below).
+
+## Start from source
 
 Requirements: Windows, Python 3.9+ and a running ActivityWatch (http://localhost:5600).
 
@@ -70,6 +82,16 @@ python categorizer.py --auto             # write rules with "high" confidence
 Output is also appended to `categorizer.log`. For a daily run, create a task in the Windows Task Scheduler
 that runs `start.bat --auto`. Set `"auto_min_confidence": "medium"` in `config.json` to be less strict.
 
+## Build the .exe yourself
+
+```
+python build.py        (or double-click build.bat)
+```
+
+This creates a separate build environment in `.build-venv\` (your normal Python stays untouched),
+installs the pinned versions from `requirements-build.txt` (PyInstaller, and the `anthropic` package so the
+Claude engine works in the .exe) and writes `dist\K26K-ActivityWatch-Categorizer.exe` plus a `.sha256` file.
+
 ## Files
 
 | File | Purpose |
@@ -91,9 +113,15 @@ press *Save* there later, it can overwrite the new rules with its old copy.
 
 K26K ActivityWatch Categorizer sortiert **unkategorisierte** Zeit in ActivityWatch automatisch in Kategorien ein.
 
+**Download:** `K26K-ActivityWatch-Categorizer.exe` aus dem
+[neuesten Release](https://github.com/unikum-sol/K26K-ActivityWatch-Categorizer/releases/latest) laden und
+doppelklicken – kein Python nötig. Die exe ist nicht signiert; falls Windows SmartScreen warnt:
+*Weitere Informationen* → *Trotzdem ausführen*. Einstellungen liegen neben der exe.
+Selbst bauen: `python build.py` (oder `build.bat`).
+
 **Benutzung**
 
-1. `K26K-ActivityWatch-Categorizer.pyw` doppelklicken (oder `start.bat`). Sprache oben rechts auf *Deutsch* stellen.
+1. Die exe oder `K26K-ActivityWatch-Categorizer.pyw` doppelklicken (oder `start.bat`). Sprache oben rechts auf *Deutsch* stellen.
 2. **Suchen** klicken. Grün = sicher, Gelb = mittel, Rot = unsicher, Grau = nichts gefunden.
    Sichere und mittlere Vorschläge sind schon angehakt; per Klick auf das Kästchen änderst du das.
 3. Bei Bedarf unten eine andere Kategorie wählen und **Setzen** klicken (`➕ ...` = neue Kategorie, z. B. `Media > Games`).
