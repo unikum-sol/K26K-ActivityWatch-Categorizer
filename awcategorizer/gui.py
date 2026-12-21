@@ -1,7 +1,9 @@
 """Tkinter user interface."""
 
 import queue
+import sys
 import threading
+from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
@@ -14,6 +16,12 @@ from .pipeline import scan, simulate
 
 CHECK, NOCHECK = "\u2611", "\u2610"
 NEW_CAT = "\u2795 ..."
+
+
+def icon_path() -> Path:
+    """assets/icon.ico from the source tree, or from the unpacked .exe bundle."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return base / "assets" / "icon.ico"
 
 
 def fmt_time(seconds: float) -> str:
@@ -49,6 +57,10 @@ class App(tk.Tk):
         self.classes = []
         self.q = queue.Queue()
         self.worker = None
+        try:
+            self.iconbitmap(default=str(icon_path()))  # window, taskbar and dialogs
+        except (tk.TclError, OSError):
+            pass  # no icon is no reason not to start
         self.geometry("1150x720")
         self.minsize(900, 500)
         self.build_ui()

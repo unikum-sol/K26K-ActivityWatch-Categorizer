@@ -1,4 +1,4 @@
-# K26K ActivityWatch Categorizer
+# <img src="assets/icon.png" width="48" align="center"> K26K ActivityWatch Categorizer
 
 Automatically sorts **uncategorized** time in [ActivityWatch](https://github.com/ActivityWatch/activitywatch)
 into categories. It looks at every program that still shows up as *Uncategorized*, finds out what it is
@@ -91,6 +91,8 @@ python build.py        (or double-click build.bat)
 This creates a separate build environment in `.build-venv\` (your normal Python stays untouched),
 installs the pinned versions from `requirements-build.txt` (PyInstaller, and the `anthropic` package so the
 Claude engine works in the .exe) and writes `dist\K26K-ActivityWatch-Categorizer.exe` plus a `.sha256` file.
+The icon is `assets\icon.ico`; it is drawn by `assets\make_icon.py`
+(run `.build-venv\Scripts\python assets\make_icon.py` after changing it).
 
 ## Files
 
