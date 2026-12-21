@@ -9,9 +9,9 @@ import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import font as tkfont
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import ttk
 
-from . import __version__, claude_engine
+from . import __version__, claude_engine, dialogs
 from . import joy
 from .aw import AWClient, AWError, add_app_to_category
 from .classify import CONF_ORDER, all_category_choices, describe_evidence
@@ -1004,7 +1004,8 @@ class App(tk.Tk):
             self.flash_status(self.t("choose_category"))
             return
         if value == NEW_CAT:
-            value = simpledialog.askstring(self.t("new_category_title"), self.t("new_category"), parent=self)
+            value = dialogs.ask_text(self, self.t("dlg_newcat_title"), self.t("dlg_newcat_body"),
+                                     ok_text=self.t("dlg_create"), cancel_text=self.t("dlg_cancel"))
             if not value:
                 return
         path = [p.strip() for p in value.split(">") if p.strip()]
@@ -1126,7 +1127,7 @@ class App(tk.Tk):
         self.save_inputs()
         engine = self.cfg["engine"]
         if engine == "claude" and not claude_engine.available():
-            messagebox.showwarning(self.t("title"), self.t("claude_missing"), parent=self)
+            dialogs.inform(self, "info", self.t("dlg_claude_title"), self.t("dlg_claude_body"), ok_text=self.t("dlg_ok"))
         self.toast.hide()
         self.rows.clear()
         self.selected = []
@@ -1154,6 +1155,8 @@ class App(tk.Tk):
                 try:
                     self.handle(msg)
                 except Exception as e:  # never stop reading the queue because of one message
+                    if not alive(self):
+                        return
                     import traceback
                     traceback.print_exc()
                     if msg[0] in ("simulated", "apply_error"):
@@ -1163,8 +1166,13 @@ class App(tk.Tk):
                     self.status.config(text=f"{type(e).__name__}: {e}")
         except queue.Empty:
             pass
+        except tk.TclError:
+            if not alive(self):  # the window was closed while a dialog was open
+                return
+            raise
         finally:
-            self.after(60, self.poll)
+            if alive(self):
+                self.after(60, self.poll)
 
     def handle(self, msg):
         """One queue message from a worker thread (runs on the main thread)."""
@@ -1178,8 +1186,8 @@ class App(tk.Tk):
         elif kind == "result":
             self.show_results(msg[1], msg[2])
             if msg[3]:
-                messagebox.showwarning(self.t("title"), self.t("scan_warnings") + "\n\n" +
-                                       "\n".join(msg[3][:10]), parent=self)
+                dialogs.inform(self, "warning", self.t("dlg_scan_warn_title"), details=list(msg[3]),
+                               ok_text=self.t("dlg_ok"))
         elif kind == "overview":
             self.ov = (msg[1], msg[2])
             if not self.classes:
@@ -1206,7 +1214,9 @@ class App(tk.Tk):
             self.state_ = "ready"
             self.update_header()
             self.status.config(text=msg[1].splitlines()[0])
-            messagebox.showerror(self.t("error"), msg[1], parent=self)
+            lines = msg[1].splitlines() or [""]
+            dialogs.inform(self, "error", self.t("dlg_error_title"), lines[0],
+                           code="\n".join(lines[1:]).strip() or None, ok_text=self.t("dlg_ok"))
         elif kind == "simulated":
             self.confirm_and_write(msg[1], msg[2])
         elif kind == "apply_error":
@@ -1214,7 +1224,8 @@ class App(tk.Tk):
             self.config(cursor="")
             self.status.config(text=self.t("not_written"))
             self.update_header()
-            messagebox.showerror(self.t("error"), msg[1], parent=self)
+            dialogs.inform(self, "error", self.t("dlg_error_title"), self.t("dlg_not_written"), code=msg[1],
+                           ok_text=self.t("dlg_ok"))
 
     def show_results(self, results, classes):
         self.scan_finished()
@@ -1257,19 +1268,23 @@ class App(tk.Tk):
             self.applying = False
             self.update_header()
             return
-        text = self.t("confirm_apply", n=len(chosen))
+        n = len(chosen)
         moved = sum(m["moved"] for m in moves.values())
+        details = details_title = None
         if moved >= 60:
             worst = sorted(moves.items(), key=lambda kv: -kv[1]["moved"])[:5]
-            text += "\n\n" + self.t("confirm_moves", m=self.num(moved / 60)) + "\n" + "\n".join(
-                f"  {app}: {self.num(m['moved'] / 60)} min" for app, m in worst)
+            details_title = self.t("dlg_moves", m=self.num(moved / 60))
+            details = [f"{app}: {self.num(m['moved'] / 60)} min" for app, m in worst]
         def stop(status=None):
             self.applying = False
             if status:
                 self.status.config(text=status)
             self.update_header()
         try:
-            if not messagebox.askyesno(self.t("title"), text + "\n\n" + self.t("webui_hint"), parent=self):
+            title = self.t("dlg_write_title_one") if n == 1 else self.t("dlg_write_title", n=n)
+            if not dialogs.confirm(self, "write", title, self.t("dlg_write_body"), details=details,
+                                   details_title=details_title, tip=self.t("dlg_tip"), ok_icon="star",
+                                   ok_text=self.t("dlg_write_ok", n=n), cancel_text=self.t("dlg_cancel")):
                 stop(self.t("not_written"))
                 return
             aw = AWClient(self.cfg["aw_url"])
@@ -1279,11 +1294,13 @@ class App(tk.Tk):
             aw.set_classes(classes)
         except AWError as e:
             stop(self.t("not_written"))
-            messagebox.showerror(self.t("error"), self.t("aw_error", err=e), parent=self)
+            dialogs.inform(self, "error", self.t("dlg_error_title"), self.t("dlg_aw_body", url=self.cfg["aw_url"]),
+                           code=str(e), after=self.t("dlg_not_written"), ok_text=self.t("dlg_ok"))
             return
         except Exception as e:  # e.g. the backup file cannot be written
             stop(self.t("not_written"))
-            messagebox.showerror(self.t("error"), f"{type(e).__name__}: {e}", parent=self)
+            dialogs.inform(self, "error", self.t("dlg_error_title"), self.t("dlg_not_written"),
+                           code=f"{type(e).__name__}: {e}", ok_text=self.t("dlg_ok"))
             return
         self.applying = False
         self.config(cursor="")

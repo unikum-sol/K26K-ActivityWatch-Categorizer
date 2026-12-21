@@ -175,7 +175,8 @@ class Motion:
         except tk.TclError:
             return
         if Motion._root is None or not alive(Motion._root):
-            Motion._root = self.w.winfo_toplevel()
+            Motion._root = self.w._root()  # the Tk root, never a dialog that may be destroyed mid-frame
+            Motion._job = None
         Motion._active[(id(self), key)] = [None, duration_ms / 1000, step, done, easing, self]
         Motion._schedule()
 
@@ -297,9 +298,10 @@ class PillButton(tk.Canvas):
         fill, fg, outline = self._colors()
         cx, cy = (self.w + 8) / 2, (self.h + 8) / 2
         hw, hh = self.w / 2 * self.scale, self.h / 2 * self.scale
-        if self.focused:
+        if self.focused:  # own soft focus ring (no dotted system rectangle); still clearly visible
+            ring = mix(PRIMARY, BG, 0.45) if self.kind != "dark" else mix(TEXT, BG, 0.4)
             rounded_rect(self, cx - hw - 3, cy - hh - 3, cx + hw + 3, cy + hh + 3, hh + 3, fill="",
-                         outline=TEXT, width=2, dash=(3, 2))
+                         outline=ring, width=2)
         if self.kind == "primary" and not self.disabled:  # soft shadow = lightness, "lifted"
             rounded_rect(self, cx - hw + 2, cy - hh + 4, cx + hw - 2, cy + hh + 3, hh,
                          fill=mix(PRIMARY, BG, 0.65), outline="")
