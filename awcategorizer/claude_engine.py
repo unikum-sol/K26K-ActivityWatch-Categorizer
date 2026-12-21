@@ -30,14 +30,32 @@ def available():
         return False
 
 
+class ClaudeBatchError(RuntimeError):
+    pass
+
+
 def _extract_json_array(text: str):
-    start, end = text.find("["), text.rfind("]")
-    if start < 0 or end <= start:
-        raise ValueError("Claude did not return a JSON array")
-    return json.loads(text[start:end + 1])
+    """Return the LAST JSON array of objects with an "app" key found in `text` (skips brackets in
+    prose such as "[1]" and lists of strings), or None."""
+    decoder = json.JSONDecoder()
+    found = None
+    pos = text.find("[")
+    while pos >= 0:
+        try:
+            value, end = decoder.raw_decode(text, pos)
+        except ValueError:
+            pos = text.find("[", pos + 1)
+            continue
+        if isinstance(value, list) and value and all(isinstance(v, dict) for v in value) \
+                and any("app" in v for v in value):
+            found = value
+            pos = text.find("[", end)
+        else:
+            pos = text.find("[", pos + 1)
+    return found
 
 
-def classify_batch(entries, classes, local_info, model="claude-opus-5-5", effort="medium", log=None):
+def classify_batch(entries, classes, local_info, model="claude-opus-5-5", effort="medium"):
     import anthropic
 
     client = anthropic.Anthropic()
@@ -85,13 +103,14 @@ def classify_batch(entries, classes, local_info, model="claude-opus-5-5", effort
         messages.append({"role": "assistant", "content": response.content})
 
     if response.stop_reason == "refusal":
-        raise RuntimeError("Claude declined the request.")
+        raise ClaudeBatchError("Claude declined the request.")
     if response.stop_reason == "pause_turn":
-        raise RuntimeError("Claude's turn was still paused after several resumes.")
-    try:
-        items = _extract_json_array(texts[-1])
-    except ValueError:
-        items = _extract_json_array("".join(texts))
+        raise ClaudeBatchError("Claude's turn was still paused after several resumes.")
+    items = _extract_json_array(texts[-1]) or _extract_json_array("\n".join(texts))
+    if items is None:
+        if response.stop_reason == "max_tokens":
+            raise ClaudeBatchError("Claude's answer was cut off (max_tokens).")
+        raise ClaudeBatchError("Claude did not return a usable JSON list.")
     by_app = {str(i.get("app", "")).lower(): i for i in items if isinstance(i, dict)}
 
     out = []
@@ -107,3 +126,27 @@ def classify_batch(entries, classes, local_info, model="claude-opus-5-5", effort
             concept=None, category=cat or None, confidence=conf if cat else "none",
             reason="Claude: " + str(item.get("reason", ""))[:120], evidence=[]))
     return out
+
+
+def classify_all(entries, classes, local_info, model, effort, batch_size=25, status=None, progress=None):
+    """Classify in batches. A failed batch only marks its own programs as failed; the results of the
+    other batches are kept. Returns (suggestions, error_messages)."""
+    results, errors = [], []
+    for start in range(0, len(entries), batch_size):
+        chunk = entries[start:start + batch_size]
+        if status:
+            status(len(chunk))
+        if progress:
+            progress(start, len(entries))
+        try:
+            results += classify_batch(chunk, classes, local_info, model, effort)
+        except Exception as e:  # API, network, auth or parsing problem: keep going
+            msg = f"{type(e).__name__}: {e}"
+            errors.append(msg)
+            for entry in chunk:
+                results.append(Suggestion(
+                    app=entry["app"], seconds=entry["seconds"], titles=entry["titles"],
+                    local=local_info.lookup(entry["app"]) if local_info else {},
+                    concept=None, category=None, confidence="none",
+                    reason="Claude error: " + msg[:100], evidence=[]))
+    return results, errors

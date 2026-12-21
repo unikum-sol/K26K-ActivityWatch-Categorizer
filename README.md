@@ -19,6 +19,12 @@ Requirements: Windows, Python 3.9+ and a running ActivityWatch (http://localhost
 - Click **Write to ActivityWatch**. A backup of your categories is saved to `backups\` first.
   Reload the ActivityWatch web UI (F5).
 
+**Safety check:** a rule always covers the whole program. If some of a program's windows are already
+categorized by title rules (e.g. GitHub tabs in a browser), the new rule can take that time over, because
+ActivityWatch picks the deepest matching category (later ones win ties). The tool simulates this before
+writing: rows that would move more than 1 minute (or more than 5 %) of already categorized time are marked
+with ⚠, are not ticked, and are never written by `--auto`. The confirmation dialog shows how much would move.
+
 Language: English by default, switch to German at the top right (or `python categorizer.py --lang de`).
 
 ## How it recognizes programs
@@ -26,12 +32,15 @@ Language: English by default, switch to German at the top right (or `python cate
 1. **Known programs** (browsers, Windows tools, Office, Discord, Steam, ...) and installers.
 2. **Local Windows info**: install path (e.g. `...\Emulators\...` or `...\SomeGame\...`),
    product name and company of the exe (Windows MuiCache + running processes), window titles.
+   The install path alone only ever gives *low* confidence (Steam, for example, also ships non-games).
 3. **Internet** (free, no account): Wikidata, Wikipedia, DuckDuckGo and **GitHub** (repository
    description and topics – good for small tools that have no Wikipedia page) for the program/folder name.
    GitHub allows only 10 searches per minute without a login, so the first scan of many unknown programs
    can take a few minutes; results are cached. Optional: put a GitHub token (no permissions needed) into
    `config.json` as `"github_token"` or into the environment variable `GITHUB_TOKEN` to make it faster.
-4. **Related programs**: `mygame-launcher.exe` gets the category of `mygame.exe` – also if `mygame.exe` was categorized in an earlier run.
+4. **Related programs**: `mygame-launcher.exe`, `MyGameWindow.exe` or `My Game Starter.exe` get the category of
+   `mygame.exe` – also if `mygame.exe` was categorized in an earlier run. Only the full name plus a typical
+   suffix (launcher, starter, window, setup, x64, ...) counts, so `GameBar.exe` does not inherit from `MyGame.exe`.
 
 The rule added to a category is an exact match on the exe name, e.g. `^mygame[.]exe$`
 (no backslashes on purpose – ActivityWatch's query engine does not unescape them).
@@ -40,6 +49,8 @@ Existing categories are reused when possible (e.g. "Games", "Gaming", "Spiele").
 ### Optional: Claude AI engine
 
 More accurate for unknown programs (it searches the web itself). Costs a little API money.
+Programs are sent in batches of 25; if one batch fails, only its programs are marked as failed and the
+rest of the scan is kept.
 
 ```
 pip install anthropic
@@ -88,6 +99,11 @@ K26K ActivityWatch Categorizer sortiert **unkategorisierte** Zeit in ActivityWat
 3. Bei Bedarf unten eine andere Kategorie wählen und **Setzen** klicken (`➕ ...` = neue Kategorie, z. B. `Media > Games`).
 4. **In ActivityWatch speichern** – vorher wird automatisch eine Sicherung in `backups\` angelegt.
    Danach die ActivityWatch-Weboberfläche neu laden (F5).
+
+**Sicherheitsprüfung:** Eine Regel gilt immer für das ganze Programm und kann deshalb Zeit übernehmen, die
+schon über Titel-Regeln einsortiert war. Das Tool rechnet das vor dem Speichern durch: Zeilen, die mehr als
+1 Minute (oder mehr als 5 %) bereits kategorisierte Zeit verschieben würden, bekommen ein ⚠, werden nicht
+angehakt und von `--auto` nie geschrieben.
 
 **Erkennung:** bekannte Programme, Installationspfad/Produktname/Firma aus Windows, Fenstertitel,
 Wikidata/Wikipedia/DuckDuckGo/GitHub (kostenlos; GitHub erlaubt ohne Anmeldung nur 10 Suchen pro Minute, optional schneller mit `github_token` in `config.json`) und verwandte Programme (`mygame-launcher.exe` → wie `mygame.exe`).

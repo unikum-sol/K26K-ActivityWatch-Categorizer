@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -70,8 +71,8 @@ class AWClient:
         afks = {v.get("hostname"): b for b, v in bks.items() if v.get("type") == "afkstatus"}
         return [(w, afks.get(bks[w].get("hostname"))) for w in windows]
 
-    def uncategorized_events(self, classes, days: int):
-        """Uncategorized (not-AFK) window events of the last `days`, grouped by app+title."""
+    def _categorized_query(self, classes, days: int, tail_lines):
+        """Run 'not-AFK window events, categorized with `classes`' + tail_lines for every host."""
         rules = [[c["name"], c["rule"]] for c in classes
                  if c.get("rule", {}).get("type") not in (None, "none")]
         now = dt.datetime.now(dt.timezone.utc)
@@ -85,15 +86,48 @@ class AWClient:
                     'not_afk = filter_keyvals(not_afk, "status", ["not-afk"]);',
                     'events = filter_period_intersect(events, not_afk);',
                 ]
-            lines += [
-                f'events = categorize(events, {json.dumps(rules)});',
-                'events = filter_keyvals(events, "$category", [["Uncategorized"]]);',
-                'events = merge_events_by_keys(events, ["app", "title"]);',
-                'RETURN = sort_by_duration(events);',
-            ]
+            lines.append(f'events = categorize(events, {json.dumps(rules)});')
+            lines += tail_lines
             res = self.query(lines, [period])
             result.extend(res[0] if res else [])
         return result
+
+    def uncategorized_events(self, classes, days: int):
+        """Uncategorized (not-AFK) window events of the last `days`, grouped by app+title."""
+        return self._categorized_query(classes, days, [
+            'events = filter_keyvals(events, "$category", [["Uncategorized"]]);',
+            'events = merge_events_by_keys(events, ["app", "title"]);',
+            'RETURN = sort_by_duration(events);',
+        ])
+
+    def category_time_by_app(self, classes, days: int):
+        """{app: {category_tuple: seconds}} for all not-AFK time of the last `days`."""
+        events = self._categorized_query(classes, days, [
+            'events = merge_events_by_keys(events, ["app", "$category"]);',
+            'RETURN = sort_by_duration(events);',
+        ])
+        out = {}
+        for e in events:
+            data = e.get("data", {})
+            cat = tuple(data.get("$category") or ["Uncategorized"])
+            per_app = out.setdefault(data.get("app") or "unknown", {})
+            per_app[cat] = per_app.get(cat, 0.0) + e.get("duration", 0)
+        return out
+
+    def simulate_moves(self, old_classes, new_classes, days: int):
+        """How many seconds of ALREADY categorized time each app would lose to another category
+        if `new_classes` replaced `old_classes` (ActivityWatch picks the deepest match, ties go to
+        the later category, so a new app rule can override older title rules).
+        Returns {app: {"moved": seconds, "categorized": seconds categorized before}}."""
+        before = self.category_time_by_app(old_classes, days)
+        after = self.category_time_by_app(new_classes, days)
+        moved = {}
+        for app, cats in before.items():
+            categorized = {cat: secs for cat, secs in cats.items() if cat != ("Uncategorized",)}
+            lost = sum(max(0.0, secs - after.get(app, {}).get(cat, 0.0)) for cat, secs in categorized.items())
+            if lost > 0:
+                moved[app] = {"moved": lost, "categorized": sum(categorized.values())}
+        return moved
 
 
 def group_by_app(events, min_minutes: float, ignored=()):
@@ -145,10 +179,50 @@ def app_pattern(app: str) -> str:
     return f"^{regex_escape(app)}$"
 
 
+def split_alternatives(regex: str) -> list:
+    """Split a regex on top-level '|' (not inside [...] like our '[|]')."""
+    parts, buf, in_class = [], [], False
+    for ch in regex:
+        if ch == "[" and not in_class:
+            in_class = True
+        elif ch == "]" and in_class:
+            in_class = False
+        if ch == "|" and not in_class:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    parts.append("".join(buf))
+    return parts
+
+
+_EXACT_RE = re.compile(r"^\^((?:\[.\]|[^\[\]\\^$])+)\$$")
+
+
+def app_from_pattern(part: str):
+    """'^notepad[+][+][.]exe$' -> 'notepad++.exe'; None if `part` is not an exact app rule."""
+    m = _EXACT_RE.match(part)
+    if not m:
+        return None
+    return re.sub(r"\[(.)\]", r"\1", m.group(1))
+
+
+def canonical_path(classes, path):
+    """Use the spelling of existing categories, ignoring case ('media > games' -> 'Media > Games')."""
+    by_lower = {tuple(n.lower() for n in c["name"]): c["name"] for c in classes if c.get("name")}
+    out = []
+    for depth in range(1, len(path) + 1):
+        existing = by_lower.get(tuple(n.lower() for n in path[:depth]))
+        out.append(existing[depth - 1] if existing else path[depth - 1])
+    return out
+
+
 def add_app_to_category(classes, path, app):
     """Add an exact app rule to the category `path`; creates the category (and parents) if needed.
     Returns True if something changed."""
-    path = list(path)
+    path = canonical_path(classes, [str(p).strip() for p in path if str(p).strip()])
+    if not path:
+        return False
     pattern = app_pattern(app)
     by_name = {tuple(c["name"]): c for c in classes}
     next_id = max([c.get("id", 0) for c in classes] + [-1]) + 1
@@ -167,8 +241,7 @@ def add_app_to_category(classes, path, app):
         return True
     rule = cat.get("rule") or {}
     if rule.get("type") == "regex" and rule.get("regex"):
-        parts = rule["regex"].split("|")
-        if pattern in parts:
+        if pattern in split_alternatives(rule["regex"]):
             return False
         rule["regex"] = rule["regex"] + "|" + pattern
     else:

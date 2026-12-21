@@ -43,7 +43,10 @@ def _read_processes():
     info = {}
     if sys.platform != "win32":
         return info
-    cmd = ("Get-Process | Where-Object {$_.Path} | "
+    # Windows PowerShell 5.1 writes redirected output in the console code page; force UTF-8 so
+    # names like "Microsoft® Windows®" or umlauts survive.
+    cmd = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+           "Get-Process | Where-Object {$_.Path} | "
            "Select-Object ProcessName,Path,Description,Product,Company | ConvertTo-Json -Compress")
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],

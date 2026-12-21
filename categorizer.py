@@ -13,16 +13,15 @@ from awcategorizer.config import LOG_PATH, load_config
 
 
 def run_auto(dry_run: bool, engine_override=None) -> int:
-    from awcategorizer import claude_engine
-    from awcategorizer.aw import AWClient, AWError, add_app_to_category, group_by_app
-    from awcategorizer.classify import CONF_ORDER, classify_app, inherit_from_siblings
-    from awcategorizer.config import Cache
-    from awcategorizer.local_info import LocalInfo
-    from awcategorizer.web_lookup import WebLookup
+    from awcategorizer.aw import AWClient, AWError, add_app_to_category
+    from awcategorizer.classify import CONF_ORDER
+    from awcategorizer.i18n import Translator
+    from awcategorizer.pipeline import scan
 
     cfg = load_config()
     engine = engine_override or cfg["engine"]
     min_conf = CONF_ORDER.get(cfg.get("auto_min_confidence", "high"), 3)
+    t = Translator("en")  # the log is always English
     log_lines = []
 
     def log(msg):
@@ -30,32 +29,22 @@ def run_auto(dry_run: bool, engine_override=None) -> int:
         log_lines.append(time.strftime("%Y-%m-%d %H:%M:%S ") + msg)
 
     try:
-        aw = AWClient(cfg["aw_url"])
-        classes = aw.get_classes()
-        apps = group_by_app(aw.uncategorized_events(classes, int(cfg["days"])), float(cfg["min_minutes"]),
-                            cfg.get("ignored_apps", []))
-        log(f"{len(apps)} uncategorized programs (engine: {engine})")
-        local = LocalInfo()
-        if engine == "claude" and claude_engine.available():
-            results = []
-            for i in range(0, len(apps), 25):
-                results += claude_engine.classify_batch(apps[i:i + 25], classes, local,
-                                                        cfg["claude_model"], cfg["claude_effort"])
-        else:
-            cache = Cache()
-            web = WebLookup(cache, cfg.get("language", "en"), cfg.get("github_token"))
-            results = [classify_app(a, classes, local, web, cfg.get("concept_map")) for a in apps]
-            cache.save()
-
-        inherit_from_siblings(results, classes)
-        chosen = [s for s in results if s.get("category") and CONF_ORDER[s["confidence"]] >= min_conf]
+        results, _classes, used, errors = scan(cfg, engine, t)
+        log(f"{len(results)} uncategorized programs (engine: {used})")
+        for err in errors:
+            log(f"WARNING: {err}")
+        chosen = [s for s in results if s.get("category") and CONF_ORDER[s["confidence"]] >= min_conf
+                  and not s.get("move_risk")]
         for s in results:
             mark = "+" if any(s is c for c in chosen) else " "
             cat = " > ".join(s["category"]) if s.get("category") else "-"
-            log(f" {mark} {s['app']:<32} {s['seconds'] / 60:7.1f} min  {s['confidence']:<6} {cat}  ({s.get('reason', '')})")
+            extra = f"  [held back: would move {s['moved'] / 60:.1f} min]" if s.get("move_risk") else ""
+            log(f" {mark} {s['app']:<32} {s['seconds'] / 60:7.1f} min  {s['confidence']:<6} {cat}  "
+                f"({s.get('reason', '')}){extra}")
         if dry_run or not chosen:
             log("dry run - nothing written" if dry_run else "nothing to write")
             return 0
+        aw = AWClient(cfg["aw_url"])
         fresh = aw.get_classes()
         backup = aw.backup_classes(fresh)
         n = sum(1 for s in chosen if add_app_to_category(fresh, s["category"], s["app"]))
@@ -64,6 +53,9 @@ def run_auto(dry_run: bool, engine_override=None) -> int:
         return 0
     except AWError as e:
         log(f"ERROR: {e}")
+        return 1
+    except Exception as e:  # unattended runs must leave a trace in the log, not just a traceback
+        log(f"ERROR: {type(e).__name__}: {e}")
         return 1
     finally:
         with open(LOG_PATH, "a", encoding="utf-8") as f:

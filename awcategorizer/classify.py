@@ -6,6 +6,7 @@ import re
 from .concepts import CONCEPTS, INSTALLER_RE, KNOWN_APPS, resolve_category, score_text
 
 CONF_ORDER = {"none": 0, "low": 1, "medium": 2, "high": 3}
+PATH_CAP = 2.0  # max score an install path can add per concept (below the 2.5 needed for "medium")
 
 _VERSION_RE = re.compile(r"\bv?\d+(\.\d+)+[a-z]?\b|\bbuild[- ]?\d+\b|\b(x64|x86|x86_64|64-bit|32-bit|win64|win32)\b", re.I)
 _NOISE_RE = re.compile(r"\(.*?\)|\[.*?\]|[\u2013\u2014|]")
@@ -123,10 +124,11 @@ def classify_app(entry: dict, classes: list, local_info, web, concept_map=None) 
             text = " / ".join(re.sub(r"[\\/_\-]+", " ", p) for p in local["paths"][:3])
             path_scores, path_hits = {}, {}
             score_text(text, 1.0, path_scores, path_hits)
-            for cid, kws in path_hits.items():  # count each keyword once, but strongly
-                for kw in set(kws):
-                    scores[cid] = scores.get(cid, 0.0) + 2.5
-                    hits.setdefault(cid, []).append(kw)
+            for cid, kws in path_hits.items():
+                # A path is a strong hint but no proof (Steam also ships non-games), so it adds at
+                # most PATH_CAP per kind of program: on its own it can only reach "low".
+                scores[cid] = scores.get(cid, 0.0) + PATH_CAP
+                hits.setdefault(cid, []).extend(sorted(set(kws)))
         for n in local["names"] + ([local["company"]] if local["company"] else []):
             score_text(n, 1.0, scores, hits)
         for t in titles[:5]:
@@ -151,23 +153,47 @@ def classify_app(entry: dict, classes: list, local_info, web, concept_map=None) 
     return sug
 
 
-def _name_tokens(app: str):
-    return [t for t in split_camel(os.path.splitext(app)[0]).lower().split()
-            if len(t) >= 4 and t not in {"setup", "launcher", "starter", "server", "client", "helper", "update",
-                                         "updater", "service", "agent", "tray", "settings", "config", "the"}]
+# Name parts after a program's own name that still mean "the same program"
+_SIBLING_SUFFIXES = {"launcher", "starter", "start", "window", "fenster", "setup", "helper", "x64", "x86",
+                     "64", "32", "win64", "win32"}
+# Stems too generic to pass their category on
+_GENERIC_STEMS = {"setup", "update", "updater", "launcher", "game", "games", "code", "app", "apps", "client",
+                  "server", "helper", "service", "agent", "tool", "tools", "main", "start", "install",
+                  "installer", "uninstall", "unknown"}
 
 
-_RULE_APP_RE = re.compile(r"\^([^|$\[\]]+)\[\.\]exe\$")
+def _stem(app: str) -> str:
+    return re.sub(r"[^a-z0-9äöüß]", "", os.path.splitext(app)[0].lower())
+
+
+def _sep_tokens(app: str) -> set:
+    """Tokens split only at real separators (space, - _ .), not at camel case."""
+    return {t for t in re.split(r"[\s\-_.]+", os.path.splitext(app)[0].lower()) if t}
+
+
+def is_sibling(known_app: str, app: str) -> bool:
+    """'mygame' -> 'mygame-launcher', 'MyGame' -> 'MyGameWindow' / 'My Game Starter';
+    but not 'MyGame' -> 'GameBar', 'zoom' -> 'ZoomIt64', 'chrome' -> 'chromedriver'."""
+    k, m = _stem(known_app), _stem(app)
+    if len(k) < 4 or k in _GENERIC_STEMS or k == m:
+        return False
+    if k in _sep_tokens(app):
+        return True
+    rest = m[len(k):] if m.startswith(k) else None
+    return bool(rest) and (rest in _SIBLING_SUFFIXES or rest.isdigit())
 
 
 def apps_in_rules(classes: list) -> list:
-    """Programs that already have an exact rule written by this tool: [{'app', 'category'}]."""
+    """Programs that already have an exact rule (^name$), e.g. from an earlier run."""
+    from .aw import app_from_pattern, split_alternatives
     out = []
     for c in classes:
         rule = c.get("rule") or {}
         if rule.get("type") == "regex" and rule.get("regex"):
-            for m in _RULE_APP_RE.finditer(rule["regex"]):
-                out.append({"app": m.group(1) + ".exe", "category": list(c["name"]), "confidence": "high"})
+            for part in split_alternatives(rule["regex"]):
+                app = app_from_pattern(part)
+                if app:
+                    out.append({"app": app, "category": list(c["name"]), "confidence": "high"})
     return out
 
 
@@ -180,17 +206,10 @@ def inherit_from_siblings(results: list, classes: list = ()):
     for s in results:
         if s.get("category"):
             continue
-        mine = set(_name_tokens(s["app"]))
         for k in known:
-            theirs = _name_tokens(k["app"])
-            if not mine or not theirs:
-                continue
-            shared = mine & set(theirs)
-            if shared:
-                exact = theirs[0] in mine and len(theirs) == 1  # e.g. "mygame" from mygame.exe
+            if is_sibling(k["app"], s["app"]):
                 s.update(category=list(k["category"]), concept=k.get("concept"),
-                         confidence="medium" if exact else "low",
-                         reason=f"related to {k['app']}")
+                         confidence="medium", reason=f"related to {k['app']}")
                 break
     return results
 

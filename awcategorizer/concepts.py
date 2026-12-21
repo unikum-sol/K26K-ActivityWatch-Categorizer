@@ -178,15 +178,20 @@ KNOWN_APPS = {
                                  "parsecd.exe", "moonlight.exe"]},
 }
 
-INSTALLER_RE = re.compile(
-    r"(^|[^a-z])(setup|install|installer|uninst|unins|update|updater)([^a-z]|$)|^_ins|^_unins|\.tmp$|\._mp$",
-    re.IGNORECASE)
+# Installers, uninstallers and updaters: also inside names like "GameInstaller", "Uninstall", "AutoUpdate"
+INSTALLER_RE = re.compile(r"setup|install|unins\d|update|^_ins|\.tmp$|\._mp$", re.IGNORECASE)
 
 
 def resolve_category(concept: str, classes, concept_map=None):
     """Find the user's category for a concept (existing if possible), as a list of names."""
     if concept_map and concept in concept_map:
-        return list(concept_map[concept])
+        value = concept_map[concept]
+        if isinstance(value, str):  # "Media > Games" instead of ["Media", "Games"]
+            value = value.split(">")
+        if isinstance(value, (list, tuple)):
+            path = [str(v).strip() for v in value if str(v).strip()]
+            if path:
+                return path
     c = CONCEPTS[concept]
     default = tuple(c["default"])
     leafs = set(c["leaf_names"])

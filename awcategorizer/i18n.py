@@ -51,6 +51,14 @@ TEXTS = {
         "webui_hint": "Tip: close the 'Categories' settings page in the ActivityWatch web UI before writing, "
                       "otherwise saving there can overwrite the new rules.",
         "busy": "A scan is already running.",
+        "simulating": "Checking the effect on your existing categories...",
+        "simulation_failed": "Could not check the effect on existing categories",
+        "claude_unavailable": "Claude engine not available (package 'anthropic' missing) - used the web engine.",
+        "scan_warnings": "The scan finished with warnings:",
+        "moves_warning": "would move {m} min of already categorized time",
+        "moves_detail": "Warning: this rule would move {m} min that is already in another category. "
+                        "Not ticked automatically.",
+        "confirm_moves": "Note: {m} min that are already categorized would move to the new categories:",
     },
     "de": {
         "title": "K26K ActivityWatch Categorizer",
@@ -100,6 +108,14 @@ TEXTS = {
         "webui_hint": "Tipp: Schließe vor dem Speichern die Kategorien-Seite in der ActivityWatch-Weboberfläche, "
                       "sonst kann ein Speichern dort die neuen Regeln überschreiben.",
         "busy": "Es läuft bereits eine Suche.",
+        "simulating": "Prüfe die Auswirkung auf deine bestehenden Kategorien...",
+        "simulation_failed": "Konnte die Auswirkung auf bestehende Kategorien nicht prüfen",
+        "claude_unavailable": "Claude-Methode nicht verfügbar (Paket 'anthropic' fehlt) - Web-Methode verwendet.",
+        "scan_warnings": "Die Suche ist mit Warnungen fertig geworden:",
+        "moves_warning": "würde {m} Min. bereits kategorisierte Zeit verschieben",
+        "moves_detail": "Achtung: Diese Regel würde {m} Min. verschieben, die schon in einer anderen Kategorie "
+                        "sind. Nicht automatisch angehakt.",
+        "confirm_moves": "Hinweis: {m} Min., die schon kategorisiert sind, würden in die neuen Kategorien wandern:",
     },
 }
 

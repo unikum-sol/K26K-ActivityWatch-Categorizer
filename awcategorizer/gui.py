@@ -6,12 +6,11 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 from . import claude_engine
-from .aw import AWClient, AWError, add_app_to_category, group_by_app
-from .classify import CONF_ORDER, all_category_choices, classify_app, describe_evidence, inherit_from_siblings
-from .config import Cache, load_config, save_config
+from .aw import AWClient, AWError, add_app_to_category
+from .classify import CONF_ORDER, all_category_choices, describe_evidence
+from .config import load_config, save_config
 from .i18n import LANGUAGES, Translator
-from .local_info import LocalInfo
-from .web_lookup import WebLookup
+from .pipeline import scan, simulate
 
 CHECK, NOCHECK = "\u2611", "\u2610"
 NEW_CAT = "\u2795 ..."
@@ -25,39 +24,20 @@ def fmt_time(seconds: float) -> str:
 def run_scan(cfg, engine, q: "queue.Queue", t):
     """Background worker. Sends ('status'|'progress'|'result'|'error', ...) messages."""
     try:
-        q.put(("status", t("connecting")))
-        aw = AWClient(cfg["aw_url"])
-        aw.info()
-        classes = aw.get_classes()
-        events = aw.uncategorized_events(classes, int(cfg["days"]))
-        apps = group_by_app(events, float(cfg["min_minutes"]), cfg.get("ignored_apps", []))
-        q.put(("status", t("reading_local")))
-        local = LocalInfo()
-        results = []
-        if engine == "claude":
-            for start in range(0, len(apps), 25):
-                chunk = apps[start:start + 25]
-                q.put(("status", t("asking_claude", n=len(chunk))))
-                q.put(("progress", start, len(apps)))
-                results += claude_engine.classify_batch(chunk, classes, local, cfg["claude_model"],
-                                                        cfg["claude_effort"])
-        else:
-            cache = Cache()
-            web = WebLookup(cache, cfg.get("language", "en"), cfg.get("github_token"))
-            for i, a in enumerate(apps):
-                q.put(("status", t("looking_up", i=i + 1, n=len(apps), app=a["app"])))
-                q.put(("progress", i, len(apps)))
-                results.append(classify_app(a, classes, local, web, cfg.get("concept_map")))
-                if i % 5 == 4:
-                    cache.save()
-            cache.save()
-        inherit_from_siblings(results, classes)
-        q.put(("progress", len(apps), max(len(apps), 1)))
-        q.put(("result", results, classes))
+        results, classes, _used, errors = scan(
+            cfg, engine, t,
+            status=lambda text: q.put(("status", text)),
+            progress=lambda i, n: q.put(("progress", i, n)))
+        q.put(("result", results, classes, errors))
     except AWError as e:
         q.put(("error", t("aw_error", err=e)))
     except Exception as e:  # show every other problem instead of dying silently
         q.put(("error", f"{type(e).__name__}: {e}"))
+
+
+def pre_tick(s) -> bool:
+    return (bool(s.get("category")) and CONF_ORDER[s["confidence"]] >= CONF_ORDER["medium"]
+            and not s.get("move_risk"))
 
 
 class App(tk.Tk):
@@ -181,8 +161,11 @@ class App(tk.Tk):
 
     def row_values(self, s):
         cat = " > ".join(s["category"]) if s.get("category") else "-"
+        reason = s.get("reason", "")
+        if s.get("move_risk"):
+            reason = "\u26a0 " + self.t("moves_warning", m=round(s["moved"] / 60, 1)) + " | " + reason
         return (CHECK if s.get("apply") else NOCHECK, s["app"], fmt_time(s["seconds"]), cat,
-                self.t("conf_" + s["confidence"]), s.get("reason", ""))
+                self.t("conf_" + s["confidence"]), reason)
 
     def update_row(self, iid):
         s = self.rows[iid]
@@ -201,7 +184,10 @@ class App(tk.Tk):
         if not sel:
             return
         s = self.rows[sel[0]]
-        self.details.insert("1.0", describe_evidence(s) or s["app"])
+        text = describe_evidence(s) or s["app"]
+        if s.get("moved"):
+            text = self.t("moves_detail", m=round(s["moved"] / 60, 1)) + "\n" + text
+        self.details.insert("1.0", text)
         if s.get("category"):
             self.cat_var.set(" > ".join(s["category"]))
 
@@ -218,7 +204,7 @@ class App(tk.Tk):
 
     def select_good(self):
         for iid, s in self.rows.items():
-            s["apply"] = bool(s.get("category")) and CONF_ORDER[s["confidence"]] >= CONF_ORDER["medium"]
+            s["apply"] = pre_tick(s)
             self.update_row(iid)
 
     def select_none(self):
@@ -246,13 +232,17 @@ class App(tk.Tk):
 
     def ignore_selected(self):
         ignored = self.cfg.setdefault("ignored_apps", [])
+        names = []
         for iid in self.tree.selection():
             app = self.rows[iid]["app"]
             if app not in ignored:
                 ignored.append(app)
+            names.append(app)
             del self.rows[iid]
             self.tree.delete(iid)
         save_config(self.cfg)
+        if names:
+            self.status.config(text=self.t("ignored", app=", ".join(names)))
 
     # ---------------------------------------------------------------- scan
     def save_inputs(self):
@@ -273,7 +263,6 @@ class App(tk.Tk):
         engine = self.cfg["engine"]
         if engine == "claude" and not claude_engine.available():
             messagebox.showwarning(self.t("title"), self.t("claude_missing"), parent=self)
-            engine = "web"
         self.rows.clear()
         self.fill_tree()
         self.details.delete("1.0", "end")
@@ -293,6 +282,9 @@ class App(tk.Tk):
                     self.progress.config(maximum=max(msg[2], 1), value=msg[1])
                 elif kind == "result":
                     self.show_results(msg[1], msg[2])
+                    if msg[3]:
+                        messagebox.showwarning(self.t("title"), self.t("scan_warnings") + "\n\n" +
+                                               "\n".join(msg[3][:10]), parent=self)
                 elif kind == "error":
                     self.scan_btn.state(["!disabled"])
                     self.apply_btn.state(["!disabled"])
@@ -306,7 +298,7 @@ class App(tk.Tk):
         self.classes = classes
         self.rows = {}
         for i, s in enumerate(results):
-            s["apply"] = bool(s.get("category")) and CONF_ORDER[s["confidence"]] >= CONF_ORDER["medium"]
+            s["apply"] = pre_tick(s)
             self.rows[f"r{i}"] = s
         self.refresh_categories()
         self.fill_tree()
@@ -325,13 +317,28 @@ class App(tk.Tk):
         if not chosen:
             messagebox.showinfo(self.t("title"), self.t("nothing_selected"), parent=self)
             return
-        if not messagebox.askyesno(self.t("title"),
-                                   self.t("confirm_apply", n=len(chosen)) + "\n\n" + self.t("webui_hint"),
-                                   parent=self):
-            return
         try:
             aw = AWClient(self.cfg["aw_url"])
-            classes = aw.get_classes()  # fresh copy, in case it was edited meanwhile
+            current = aw.get_classes()  # fresh copy, in case it was edited meanwhile
+            self.config(cursor="watch")
+            self.update()
+            try:
+                _, moves = simulate(aw, current, chosen, int(self.cfg["days"]))
+            finally:
+                self.config(cursor="")
+        except AWError as e:
+            messagebox.showerror(self.t("error"), self.t("aw_error", err=e), parent=self)
+            return
+        text = self.t("confirm_apply", n=len(chosen))
+        moved = sum(m["moved"] for m in moves.values())
+        if moved >= 60:
+            worst = sorted(moves.items(), key=lambda kv: -kv[1]["moved"])[:5]
+            text += "\n\n" + self.t("confirm_moves", m=round(moved / 60, 1)) + "\n" + "\n".join(
+                f"  {app}: {round(m['moved'] / 60, 1)} min" for app, m in worst)
+        if not messagebox.askyesno(self.t("title"), text + "\n\n" + self.t("webui_hint"), parent=self):
+            return
+        try:
+            classes = aw.get_classes()
             backup = aw.backup_classes(classes)
             changed = sum(1 for s in chosen if add_app_to_category(classes, s["category"], s["app"]))
             aw.set_classes(classes)
