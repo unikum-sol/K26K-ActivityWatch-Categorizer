@@ -8,7 +8,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = BASE_DIR / "config.json"
 CACHE_PATH = BASE_DIR / "cache.json"
 BACKUP_DIR = BASE_DIR / "backups"
-LOG_PATH = BASE_DIR / "autocat.log"
+LOG_PATH = BASE_DIR / "categorizer.log"
 
 DEFAULTS = {
     "aw_url": "http://localhost:5600",

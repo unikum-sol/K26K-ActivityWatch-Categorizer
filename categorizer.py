@@ -1,24 +1,24 @@
-"""AW AutoCat - start the GUI, or run headless with --auto (e.g. from Windows Task Scheduler).
+"""K26K ActivityWatch Categorizer - start the GUI, or run headless with --auto (e.g. from Windows Task Scheduler).
 
-    python aw_autocat.py                 open the window
-    python aw_autocat.py --auto          categorize and write high-confidence rules without asking
-    python aw_autocat.py --auto --dry-run   only show what would be written
+    python categorizer.py                 open the window
+    python categorizer.py --auto          categorize and write high-confidence rules without asking
+    python categorizer.py --auto --dry-run   only show what would be written
 """
 
 import argparse
 import sys
 import time
 
-from autocat.config import LOG_PATH, load_config
+from awcategorizer.config import LOG_PATH, load_config
 
 
 def run_auto(dry_run: bool, engine_override=None) -> int:
-    from autocat import claude_engine
-    from autocat.aw import AWClient, AWError, add_app_to_category, group_by_app
-    from autocat.classify import CONF_ORDER, classify_app, inherit_from_siblings
-    from autocat.config import Cache
-    from autocat.local_info import LocalInfo
-    from autocat.web_lookup import WebLookup
+    from awcategorizer import claude_engine
+    from awcategorizer.aw import AWClient, AWError, add_app_to_category, group_by_app
+    from awcategorizer.classify import CONF_ORDER, classify_app, inherit_from_siblings
+    from awcategorizer.config import Cache
+    from awcategorizer.local_info import LocalInfo
+    from awcategorizer.web_lookup import WebLookup
 
     cfg = load_config()
     engine = engine_override or cfg["engine"]
@@ -79,7 +79,7 @@ def main():
     args = p.parse_args()
 
     if args.lang:
-        from autocat.config import save_config
+        from awcategorizer.config import save_config
         cfg = load_config()
         cfg["language"] = args.lang
         save_config(cfg)
@@ -89,7 +89,7 @@ def main():
             sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.exit(run_auto(args.dry_run, args.engine))
 
-    from autocat.gui import main as gui_main
+    from awcategorizer.gui import main as gui_main
     gui_main()
 
 

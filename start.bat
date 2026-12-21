@@ -1,8 +1,8 @@
 @echo off
-rem Opens AW AutoCat (GUI). Use "start.bat --auto" for an unattended run.
+rem Opens K26K ActivityWatch Categorizer (GUI). Use "start.bat --auto" for an unattended run.
 cd /d "%~dp0"
 if "%~1"=="" (
-    start "" pythonw "%~dp0AW-AutoCat.pyw"
+    start "" pythonw "%~dp0K26K-ActivityWatch-Categorizer.pyw"
 ) else (
-    python "%~dp0aw_autocat.py" %*
+    python "%~dp0categorizer.py" %*
 )

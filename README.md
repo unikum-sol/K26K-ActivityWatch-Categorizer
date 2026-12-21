@@ -1,4 +1,4 @@
-# AW AutoCat
+# K26K ActivityWatch Categorizer
 
 Automatically sorts **uncategorized** time in [ActivityWatch](https://github.com/ActivityWatch/activitywatch)
 into categories. It looks at every program that still shows up as *Uncategorized*, finds out what it is
@@ -10,7 +10,7 @@ into categories. It looks at every program that still shows up as *Uncategorized
 
 Requirements: Windows, Python 3.9+ and a running ActivityWatch (http://localhost:5600).
 
-- Double-click **`AW-AutoCat.pyw`** (or `start.bat`) – opens the window.
+- Double-click **`K26K-ActivityWatch-Categorizer.pyw`** (or `start.bat`) – opens the window.
 - Click **Scan**. The table shows each uncategorized program, its time and a suggestion.
   - green = high confidence, yellow = medium, red = low, grey = nothing found
   - High/medium rows are ticked automatically. Click the box in the *Apply* column to change that.
@@ -19,7 +19,7 @@ Requirements: Windows, Python 3.9+ and a running ActivityWatch (http://localhost
 - Click **Write to ActivityWatch**. A backup of your categories is saved to `backups\` first.
   Reload the ActivityWatch web UI (F5).
 
-Language: English by default, switch to German at the top right (or `python aw_autocat.py --lang de`).
+Language: English by default, switch to German at the top right (or `python categorizer.py --lang de`).
 
 ## How it recognizes programs
 
@@ -52,11 +52,11 @@ Then choose **Engine: Claude AI** in the window. Model and effort are in `config
 ## Unattended runs
 
 ```
-python aw_autocat.py --auto --dry-run   # only show what would be written
-python aw_autocat.py --auto             # write rules with "high" confidence
+python categorizer.py --auto --dry-run   # only show what would be written
+python categorizer.py --auto             # write rules with "high" confidence
 ```
 
-Output is also appended to `autocat.log`. For a daily run, create a task in the Windows Task Scheduler
+Output is also appended to `categorizer.log`. For a daily run, create a task in the Windows Task Scheduler
 that runs `start.bat --auto`. Set `"auto_min_confidence": "medium"` in `config.json` to be less strict.
 
 ## Files
@@ -66,7 +66,7 @@ that runs `start.bat --auto`. Set `"auto_min_confidence": "medium"` in `config.j
 | `config.json` | settings (created on first start): days, min. minutes, engine, language, ignored programs, `concept_map` |
 | `cache.json` | cached internet lookups |
 | `backups\` | copy of your categories before every write (to undo, send one back to `POST /api/0/settings/classes`) |
-| `autocat.log` | log of `--auto` runs |
+| `categorizer.log` | log of `--auto` runs |
 
 `concept_map` forces a kind of program into a category, e.g. `{"games": ["Gaming"], "system": ["System"]}`.
 Kinds: games, programming, ai, browser, office, im, email, video, music, streaming, image, social, remote, system.
@@ -78,11 +78,11 @@ press *Save* there later, it can overwrite the new rules with its old copy.
 
 # Deutsch
 
-AW AutoCat sortiert **unkategorisierte** Zeit in ActivityWatch automatisch in Kategorien ein.
+K26K ActivityWatch Categorizer sortiert **unkategorisierte** Zeit in ActivityWatch automatisch in Kategorien ein.
 
 **Benutzung**
 
-1. `AW-AutoCat.pyw` doppelklicken (oder `start.bat`). Sprache oben rechts auf *Deutsch* stellen.
+1. `K26K-ActivityWatch-Categorizer.pyw` doppelklicken (oder `start.bat`). Sprache oben rechts auf *Deutsch* stellen.
 2. **Suchen** klicken. Grün = sicher, Gelb = mittel, Rot = unsicher, Grau = nichts gefunden.
    Sichere und mittlere Vorschläge sind schon angehakt; per Klick auf das Kästchen änderst du das.
 3. Bei Bedarf unten eine andere Kategorie wählen und **Setzen** klicken (`➕ ...` = neue Kategorie, z. B. `Media > Games`).
@@ -93,7 +93,7 @@ AW AutoCat sortiert **unkategorisierte** Zeit in ActivityWatch automatisch in Ka
 Wikidata/Wikipedia/DuckDuckGo/GitHub (kostenlos; GitHub erlaubt ohne Anmeldung nur 10 Suchen pro Minute, optional schneller mit `github_token` in `config.json`) und verwandte Programme (`mygame-launcher.exe` → wie `mygame.exe`).
 Optional genauer mit der Claude-KI (`pip install anthropic`, dann `ant auth login` oder `ANTHROPIC_API_KEY`).
 
-**Automatisch:** `python aw_autocat.py --auto` schreibt nur sichere Vorschläge (`--dry-run` zeigt sie nur an).
+**Automatisch:** `python categorizer.py --auto` schreibt nur sichere Vorschläge (`--dry-run` zeigt sie nur an).
 Für täglich: Windows-Aufgabenplanung mit `start.bat --auto`.
 
 **Tipp:** Die Kategorien-Seite in der ActivityWatch-Weboberfläche vor dem Speichern schließen, sonst kann

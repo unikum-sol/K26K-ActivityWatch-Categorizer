@@ -4,7 +4,7 @@ LANGUAGES = {"en": "English", "de": "Deutsch"}
 
 TEXTS = {
     "en": {
-        "title": "AW AutoCat - ActivityWatch auto categorizer",
+        "title": "K26K ActivityWatch Categorizer",
         "days": "Days:",
         "min_minutes": "Min. minutes:",
         "engine": "Engine:",
@@ -53,7 +53,7 @@ TEXTS = {
         "busy": "A scan is already running.",
     },
     "de": {
-        "title": "AW AutoCat - Automatische Kategorien für ActivityWatch",
+        "title": "K26K ActivityWatch Categorizer",
         "days": "Tage:",
         "min_minutes": "Min. Minuten:",
         "engine": "Methode:",

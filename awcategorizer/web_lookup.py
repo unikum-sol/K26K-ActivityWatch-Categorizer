@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-USER_AGENT = ("AW-AutoCat/1.0 (local ActivityWatch category helper; "
+USER_AGENT = ("K26K-ActivityWatch-Categorizer/1.0 (local ActivityWatch category helper; "
               "https://github.com/ActivityWatch/activitywatch) python-urllib")
 _TAG_RE = re.compile(r"<[^>]+>")
 _WORD_RE = re.compile(r"[a-z0-9äöüß]+")

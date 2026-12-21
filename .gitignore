@@ -1,7 +1,7 @@
 # personal data - never commit
 config.json
 cache.json
-autocat.log
+categorizer.log
 backups/
 *.tmp
 
