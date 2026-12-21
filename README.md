@@ -107,6 +107,35 @@ Claude engine works in the .exe) and writes `dist\K26K-ActivityWatch-Categorizer
 The icon is `assets\icon.ico`; it is drawn by `assets\make_icon.py`
 (run `.build-venv\Scripts\python assets\make_icon.py` after changing it).
 
+## Third-party libraries and services
+
+**From source, the free Web engine uses only the Python standard library.** The window is built with
+Tkinter/Tcl-Tk, which ships with Python. All drawing and animations are the project's own code; the
+window uses the Windows system font *Segoe UI*.
+
+| Library | Used for | License |
+|---|---|---|
+| [anthropic](https://github.com/anthropics/anthropic-sdk-python) | Optional Claude AI engine (`pip install anthropic`) | Apache-2.0 |
+| [PyInstaller](https://pyinstaller.org) | Building the .exe (`build.py`); its bootloader is part of the .exe | GPL-2.0-or-later with bootloader exception |
+| [Pillow](https://python-pillow.org) | Only `assets/make_icon.py`, to draw the app icon | MIT-CMU |
+
+The released .exe contains the Python runtime (PSF license), Tcl/Tk (BSD-style), and the `anthropic` SDK
+with its dependencies: httpx2, httpcore2, h11, anyio, sniffio, idna, pydantic, pydantic-core,
+annotated-types, typing-inspection, typing-extensions, jiter, truststore, docstring-parser and
+opentelemetry-api. These are under MIT, BSD-3-Clause, Apache-2.0 or PSF licenses, all compatible with GPL-3.0.
+
+**Online services** (only while a scan runs). The free lookups send search terms built from each program,
+namely its product name, exe name, install folder name and the main part of a window title:
+
+- [Wikidata](https://www.wikidata.org)
+- [Wikipedia](https://www.wikipedia.org)
+- [DuckDuckGo](https://duckduckgo.com) (instant answers)
+- the [GitHub](https://github.com) search API
+- the [Claude API](https://www.anthropic.com), only with the Claude engine. It also receives the window
+  titles and local facts (install path, product name, company) of the uncategorized programs.
+
+ActivityWatch is reached locally through its REST API at `http://localhost:5600`.
+
 ## Files
 
 | File | Purpose |
@@ -163,6 +192,19 @@ Optional genauer mit der Claude-KI (`pip install anthropic`, dann `ant auth logi
 
 **Automatisch:** `python categorizer.py --auto` schreibt nur sichere Vorschläge (`--dry-run` zeigt sie nur an).
 Für täglich: Windows-Aufgabenplanung mit `start.bat --auto`.
+
+**Externe Bibliotheken:**
+- **Aus dem Quellcode:** Die kostenlose Web-Erkennung braucht nur die Python-Standardbibliothek; das Fenster
+  ist Tkinter.
+- **Optional:** `anthropic` (Apache-2.0) für die Claude-KI.
+- **Nur zum Bauen der exe:** PyInstaller (GPL-2.0+ mit Bootloader-Ausnahme) und, nur für das Icon, Pillow (MIT-CMU).
+- **In der exe enthalten:** Python, Tcl/Tk sowie `anthropic` mit seinen Abhängigkeiten (MIT/BSD/Apache-Lizenzen).
+- **Online-Dienste bei einer Suche:** Wikidata, Wikipedia, DuckDuckGo und die GitHub-Such-API. Sie bekommen
+  Suchbegriffe aus dem Programm (Produktname, exe-Name, Ordnername und der Hauptteil eines Fenstertitels).
+- **Nur mit der Claude-Erkennung:** die Claude-API. Sie bekommt zusätzlich Fenstertitel, Installationspfad,
+  Produktname und Firma der unkategorisierten Programme.
+
+Details stehen oben unter *Third-party libraries and services*.
 
 **Tipp:** Die Kategorien-Seite in der ActivityWatch-Weboberfläche vor dem Speichern schließen, sonst kann
 ein späteres Speichern dort die neuen Regeln überschreiben.
