@@ -43,6 +43,7 @@ LOG_PATH = BASE_DIR / "categorizer.log"
 DEFAULTS = {
     "aw_url": "http://localhost:5600",
     "language": "en",              # "en" or "de"
+    "animations": True,            # joyful animations (also off when Windows animations are off)
     "days": 30,                    # how far back to look for uncategorized time
     "min_minutes": 1.0,            # ignore apps with less uncategorized time
     "engine": "web",               # "web" (free) or "claude" (needs API key)

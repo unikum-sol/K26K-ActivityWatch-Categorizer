@@ -75,6 +75,7 @@ def main():
         "--version-file", version_file(ver),
         "--icon", ROOT / "assets" / "icon.ico",                               # icon of the .exe file
         "--add-data", f"{ROOT / 'assets' / 'icon.ico'}{os.pathsep}assets",   # icon of the window
+        "--add-data", f"{ROOT / 'assets' / 'icon.png'}{os.pathsep}assets",   # logo in the header
         "--specpath", BUILD, "--workpath", BUILD / "work", "--distpath", DIST,
         ROOT / "categorizer.py")
 

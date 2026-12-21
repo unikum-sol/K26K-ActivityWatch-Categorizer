@@ -4,7 +4,18 @@ Automatically sorts **uncategorized** time in [ActivityWatch](https://github.com
 into categories. It looks at every program that still shows up as *Uncategorized*, finds out what it is
 (local Windows info + internet), suggests a category, and writes the rules into ActivityWatch for you.
 
+![Screenshot with demo data](assets/screenshot.png)
+
 *Deutsche Anleitung weiter unten.*
+
+Tested with ActivityWatch **v0.14** (aw-server, Windows).
+
+The interface is inspired by the book *Joyful: The Surprising Power of Ordinary Things to Create
+Extraordinary Happiness* by **Ingrid Fetell Lee** and its ten "aesthetics of joy" (energy, abundance,
+freedom, harmony, play, surprise, transcendence, magic, celebration, renewal): warm colors, round shapes,
+a donut that fills up as your time finds a home, small check-mark sparkles and confetti when rules are
+written. Animations follow the Windows setting "Show animations" and can be switched off in the app.
+This is an independent project, not affiliated with or endorsed by the author.
 
 ## Download
 
@@ -23,11 +34,13 @@ No Python needed. ActivityWatch must be running (http://localhost:5600).
 Requirements: Windows, Python 3.9+ and a running ActivityWatch (http://localhost:5600).
 
 - Double-click **`K26K-ActivityWatch-Categorizer.pyw`** (or `start.bat`) – opens the window.
-- Click **Scan**. The table shows each uncategorized program, its time and a suggestion.
-  - green = high confidence, yellow = medium, red = low, grey = nothing found
-  - High/medium rows are ticked automatically. Click the box in the *Apply* column to change that.
-  - Pick another category at the bottom and click **Set** (or choose `➕ ...` for a new one, e.g. `Media > Games`).
+- Click **Scan**. Every uncategorized program becomes a card with its time, the evidence and a suggested category.
+  - The three dots show the confidence: ●●● high, ●●○ medium, ●○○ low, ○○○ nothing found.
+  - High/medium cards are ticked automatically. Click the round check on a card (or press Space) to change that.
+  - Select a card to see *why* it got its suggestion in the side panel. Pick another category there and
+    click **Set** (or choose `➕ ...` for a new one, e.g. `Media > Games`).
   - **Ignore program** hides a program in future scans.
+  - Keys: ↑ ↓ move, Space tick, Ctrl+A select all, Ctrl+Enter write, Esc back to the list.
 - Click **Write to ActivityWatch**. A backup of your categories is saved to `backups\` first.
   Reload the ActivityWatch web UI (F5).
 
@@ -114,6 +127,13 @@ press *Save* there later, it can overwrite the new rules with its old copy.
 # Deutsch
 
 K26K ActivityWatch Categorizer sortiert **unkategorisierte** Zeit in ActivityWatch automatisch in Kategorien ein.
+Getestet mit ActivityWatch **v0.14** (aw-server, Windows).
+
+**Design:** Die Oberfläche orientiert sich am Buch *Joyful* von **Ingrid Fetell Lee** und ihren zehn
+„Ästhetiken der Freude“ – warme Farben, runde Formen, ein Ring, der sich füllt, sobald deine Zeit ein Zuhause
+findet, kleine Funken beim Anhaken und Konfetti beim Speichern. Die Animationen richten sich nach der
+Windows-Einstellung „Animationen anzeigen“ und lassen sich in der App abschalten. Unabhängiges Projekt,
+nicht mit der Autorin verbunden.
 
 **Download:** `K26K-ActivityWatch-Categorizer.exe` aus dem
 [neuesten Release](https://github.com/unikum-sol/K26K-ActivityWatch-Categorizer/releases/latest) laden und
@@ -124,9 +144,11 @@ Selbst bauen: `python build.py` (oder `build.bat`).
 **Benutzung**
 
 1. Die exe oder `K26K-ActivityWatch-Categorizer.pyw` doppelklicken (oder `start.bat`). Sprache oben rechts auf *Deutsch* stellen.
-2. **Suchen** klicken. Grün = sicher, Gelb = mittel, Rot = unsicher, Grau = nichts gefunden.
-   Sichere und mittlere Vorschläge sind schon angehakt; per Klick auf das Kästchen änderst du das.
-3. Bei Bedarf unten eine andere Kategorie wählen und **Setzen** klicken (`➕ ...` = neue Kategorie, z. B. `Media > Games`).
+2. **Suchen** klicken. Jedes Programm erscheint als Karte; die drei Punkte zeigen die Sicherheit
+   (●●● sicher, ●●○ mittel, ●○○ unsicher, ○○○ nichts gefunden).
+   Sichere und mittlere Vorschläge sind schon angehakt; per Klick auf den runden Haken (oder Leertaste) änderst du das.
+3. Karte auswählen: rechts steht, *warum* es diesen Vorschlag gibt. Dort bei Bedarf eine andere Kategorie wählen
+   und **Setzen** klicken (`➕ ...` = neue Kategorie, z. B. `Media > Games`).
 4. **In ActivityWatch speichern** – vorher wird automatisch eine Sicherung in `backups\` angelegt.
    Danach die ActivityWatch-Weboberfläche neu laden (F5).
 
