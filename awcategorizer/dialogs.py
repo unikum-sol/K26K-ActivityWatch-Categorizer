@@ -92,7 +92,7 @@ class _Dialog(tk.Toplevel):
             wrap.pack(fill="x", pady=(14, 0))
             self.var = tk.StringVar()
             self.entry = tk.Entry(wrap, textvariable=self.var, font=ft(FONT, 11), relief="flat", bd=0, bg=SURFACE,
-                                  fg=TEXT, insertbackground=PRIMARY)
+                                  fg=TEXT, insertbackground=PRIMARY, highlightthickness=0)  # pink frame only
             self.entry.pack(fill="x", padx=10, pady=7)
         if tip:
             box = self._box(f, mix(BG, SURFACE, 0.2), LINE)
