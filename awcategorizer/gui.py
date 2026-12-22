@@ -17,7 +17,7 @@ from .aw import AWClient, AWError, add_app_to_category
 from .classify import CONF_ORDER, all_category_choices, describe_evidence
 from .config import load_config, save_config
 from .i18n import LANGUAGES, Translator
-from .joy import (BG, CONF_COLORS, CONF_DOTS, FONT, FONT_BLACK, FONT_BOLD, GOOD, LINE, MUTED, PRIMARY,
+from .joy import (BG, CONF_COLORS, CONF_DOTS, FONT, FONT_BLACK, FONT_BOLD, GOOD, MAC, WIN, ft, LINE, MUTED, PRIMARY,
                   SURFACE, SURFACE_HOVER, TEXT, WARN, WARN_LINE, Motion, PillButton, alive, mix, rounded_rect)
 from .pipeline import scan, simulate
 
@@ -129,9 +129,9 @@ class Card(tk.Canvas):
         self._drawn = None       # (fade bucket, y offset) of the last full draw
         self.check_t = 1.0 if s.get("apply") else 0.0
         self.hover = False
-        self.f_name = tkfont.Font(family=FONT_BOLD, size=11)
-        self.f_small = tkfont.Font(family=FONT, size=9)
-        self.f_chip = tkfont.Font(family=FONT_BOLD, size=9)
+        self.f_name = tkfont.Font(font=ft(FONT_BOLD, 11))
+        self.f_small = tkfont.Font(font=ft(FONT, 9))
+        self.f_chip = tkfont.Font(font=ft(FONT_BOLD, 9))
         self._width = 0
         self.bind("<Configure>", self._on_resize)
         self.bind("<Enter>", lambda e: self._hover(True))
@@ -261,7 +261,7 @@ class Card(tk.Canvas):
             self.create_text(x1 + 12, cy, text=label, anchor="w", fill=fade(MUTED), font=self.f_chip)
         right = x1 - 10
         if risky:
-            self.create_text(right - 2, cy - 10, text="\u26a0", anchor="e", fill=fade(WARN), font=(FONT_BOLD, 13))
+            self.create_text(right - 2, cy - 10, text="\u26a0", anchor="e", fill=fade(WARN), font=ft(FONT_BOLD, 13))
 
         # name + reason (or the risk, which matters more)
         avail = right - 62 - (24 if risky else 0)
@@ -395,8 +395,8 @@ class EmptyState(tk.Canvas):
             self.create_line(cx, cy, cx - 16, cy - 14, fill=TEXT, width=5, capstyle=tk.ROUND)
             self.create_line(cx, cy, cx + 20, cy - 12, fill=TEXT, width=4, capstyle=tk.ROUND)
             self.create_oval(cx - 5, cy - 5, cx + 5, cy + 5, fill=TEXT, outline="")
-        self.create_text(cx, mid + 60, text=self.title, fill=TEXT, font=(FONT_BLACK, 15))
-        self.create_text(cx, mid + 82, text=self.sub, fill=MUTED, font=(FONT, 10), width=min(520, w - 40),
+        self.create_text(cx, mid + 60, text=self.title, fill=TEXT, font=ft(FONT_BLACK, 15))
+        self.create_text(cx, mid + 82, text=self.sub, fill=MUTED, font=ft(FONT, 10), width=min(520, w - 40),
                          anchor="n",
                          justify="center")
 
@@ -411,7 +411,7 @@ class Toast:
 
     def show(self, title, body, color=GOOD, ms=7000):
         self.hide()
-        f_t, f_b = tkfont.Font(family=FONT_BOLD, size=11), tkfont.Font(family=FONT, size=9)
+        f_t, f_b = tkfont.Font(font=ft(FONT_BOLD, 11)), tkfont.Font(font=ft(FONT, 9))
         lines = body.splitlines()
         w = max([f_t.measure(title)] + [f_b.measure(x) for x in lines]) + 70
         w = min(w, self.root.winfo_width() - 60)
@@ -461,8 +461,14 @@ class App(tk.Tk):
         self.ov = None         # (segments, uncategorized seconds)
         self.q = queue.Queue()
         self.worker = None
+        if MAC:  # Tk on macOS counts 1 pt = 1 px; the layout is drawn for 96 dpi like Windows and Linux
+            self.tk.call("tk", "scaling", 96 / 72)
         try:
-            self.iconbitmap(default=str(icon_path()))  # window, taskbar and dialogs
+            if WIN:
+                self.iconbitmap(default=str(icon_path()))  # window, taskbar and dialogs
+            else:
+                self._icon = tk.PhotoImage(file=str(asset_path("icon.png")))
+                self.iconphoto(True, self._icon)
         except (tk.TclError, OSError):
             pass  # no icon is no reason not to start
         self.configure(bg=BG)
@@ -471,10 +477,14 @@ class App(tk.Tk):
         self.style()
         self.toast = Toast(self)
         self.build_ui()
-        self.bind_all("<MouseWheel>", lambda e: self.list.wheel(e))
-        for seq, fn in (("<Up>", lambda e: self.move_selection(-1)), ("<Down>", lambda e: self.move_selection(1)),
-                        ("<space>", lambda e: self.toggle_selected()), ("<Control-a>", lambda e: self.select_all()),
-                        ("<Control-Return>", lambda e: self.apply())):
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):  # Button-4/5: mouse wheel on Linux
+            self.bind_all(seq, lambda e: self.list.wheel(e))
+        keys = [("<Up>", lambda e: self.move_selection(-1)), ("<Down>", lambda e: self.move_selection(1)),
+                ("<space>", lambda e: self.toggle_selected()), ("<Control-a>", lambda e: self.select_all()),
+                ("<Control-Return>", lambda e: self.apply())]
+        if MAC:  # the Mac way as well: Cmd+A, Cmd+Return
+            keys += [("<Command-a>", lambda e: self.select_all()), ("<Command-Return>", lambda e: self.apply())]
+        for seq, fn in keys:
             self.bind(seq, lambda e, fn=fn: None if self.typing(e) else (fn(e) or "break"))
         self.bind("<Escape>", self.escape)
         threading.Thread(target=run_overview, args=(dict(self.cfg), self.q), daemon=True).start()
@@ -495,7 +505,7 @@ class App(tk.Tk):
         self.option_add("*TCombobox*Listbox.background", SURFACE)
         self.option_add("*TCombobox*Listbox.foreground", TEXT)
         self.option_add("*TCombobox*Listbox.selectBackground", PRIMARY)
-        self.option_add("*TCombobox*Listbox.font", (FONT, 10))
+        self.option_add("*TCombobox*Listbox.font", ft(FONT, 10))
 
     def typing(self, e):
         """True when the key belongs to an input field (or Enter/Space to a focused button)."""
@@ -518,7 +528,7 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------------ UI
     def label(self, master, text, size=10, color=TEXT, family=FONT, bg=BG, **kw):
-        return tk.Label(master, text=text, fg=color, bg=bg, font=(family, size), **kw)
+        return tk.Label(master, text=text, fg=color, bg=bg, font=ft(family, size), **kw)
 
     def build_ui(self):
         for w in self.winfo_children():
@@ -574,16 +584,16 @@ class App(tk.Tk):
         self.label(sets, t("days"), 10, MUTED).pack(side="left")
         self.days_var = tk.StringVar(value=str(self.cfg["days"]))
         ttk.Spinbox(sets, from_=1, to=3650, width=5, textvariable=self.days_var, style="Joy.TSpinbox",
-                    font=(FONT, 10)).pack(side="left", padx=(6, 18))
+                    font=ft(FONT, 10)).pack(side="left", padx=(6, 18))
         self.label(sets, t("min_minutes"), 10, MUTED).pack(side="left")
         self.min_var = tk.StringVar(value=str(self.cfg["min_minutes"]))
         ttk.Spinbox(sets, from_=0, to=600, increment=0.5, width=5, textvariable=self.min_var, style="Joy.TSpinbox",
-                    font=(FONT, 10)).pack(side="left", padx=(6, 18))
+                    font=ft(FONT, 10)).pack(side="left", padx=(6, 18))
         self.label(sets, t("engine"), 10, MUTED).pack(side="left")
         self.engine_names = {"web": t("engine_web"), "claude": t("engine_claude")}
         self.engine_var = tk.StringVar(value=self.engine_names.get(self.cfg["engine"], t("engine_web")))
         ttk.Combobox(sets, textvariable=self.engine_var, state="readonly", width=20, style="Joy.TCombobox",
-                     values=list(self.engine_names.values()), font=(FONT, 10)).pack(side="left", padx=(6, 0))
+                     values=list(self.engine_names.values()), font=ft(FONT, 10)).pack(side="left", padx=(6, 0))
 
         prog = tk.Frame(self, bg=BG)
         prog.pack(fill="x", padx=28, pady=(14, 0))
@@ -639,7 +649,7 @@ class App(tk.Tk):
         self.label(side, t("category"), 9, MUTED, bg=SURFACE, anchor="w").pack(fill="x", **pad)
         self.cat_var = tk.StringVar()
         self.cat_box = ttk.Combobox(side, textvariable=self.cat_var, state="readonly", style="Joy.TCombobox",
-                                    font=(FONT, 10))
+                                    font=ft(FONT, 10))
         self.cat_box.pack(fill="x", pady=(4, 8), **pad)
         row = tk.Frame(side, bg=SURFACE)
         row.pack(fill="x", **pad)
@@ -649,7 +659,7 @@ class App(tk.Tk):
 
         tk.Frame(side, bg=LINE, height=1).pack(fill="x", pady=16, **pad)
         self.label(side, t("why"), 9, MUTED, bg=SURFACE, anchor="w").pack(fill="x", **pad)
-        self.details = tk.Text(side, wrap="word", font=(FONT, 9), bg=SURFACE, fg=TEXT, relief="flat", height=8,
+        self.details = tk.Text(side, wrap="word", font=ft(FONT, 9), bg=SURFACE, fg=TEXT, relief="flat", height=8,
                                highlightthickness=0, bd=0, padx=0, pady=4, takefocus=0, spacing1=1, spacing3=3,
                                cursor="arrow")
         box = tk.Frame(side, bg=SURFACE)
@@ -660,9 +670,9 @@ class App(tk.Tk):
         self.details.lift(box)  # created before its frame: raise it, or the frame would cover it
         self.illustration = tk.Canvas(side, bg=SURFACE, highlightthickness=0, bd=0)
         self.illustration.bind("<Configure>", lambda e: self.draw_illustration())
-        self.details.tag_configure("warn", foreground=WARN, font=(FONT_BOLD, 9), spacing3=8)
+        self.details.tag_configure("warn", foreground=WARN, font=ft(FONT_BOLD, 9), spacing3=8)
         self.details.tag_configure("hint", foreground=MUTED, spacing3=8)
-        self.details.tag_configure("label", foreground=MUTED, font=(FONT_BOLD, 8))
+        self.details.tag_configure("label", foreground=MUTED, font=ft(FONT_BOLD, 8))
         self.details.tag_configure("value", foreground=TEXT, lmargin1=0, spacing3=6)
         self.details.tag_configure("item", foreground=TEXT, lmargin1=10, lmargin2=18)
 
@@ -871,7 +881,7 @@ class App(tk.Tk):
             self.cat_var.set(" > ".join(cats.pop()) if len(cats) == 1 else "")
             return
         s = self.rows[self.selected[0]]
-        self.side_title.config(text=fit(tkfont.Font(family=FONT_BLACK, size=14), s["app"], 290))
+        self.side_title.config(text=fit(tkfont.Font(font=ft(FONT_BLACK, 14)), s["app"], 290))
         self.side_sub.config(text=self.t("time_uncat", time=fmt_time(s["seconds"])))
         if s.get("moved"):
             self.details.insert("end", "\u26a0 " + self.t("moves_detail", m=self.num(s["moved"] / 60)) + "\n",
@@ -936,7 +946,7 @@ class App(tk.Tk):
             rounded_rect(cv, w - 70 - i * 6, y + 9, w - 18 - i * 6, y + 23, 7, fill=mix(color, SURFACE, 0.85),
                          outline="")
         cv.create_text(w / 2, 6 + rows * 40 + 10, text="\u2190 " + self.t("pick_card"), fill=MUTED,
-                       font=(FONT, 9), anchor="n")
+                       font=ft(FONT, 9), anchor="n")
 
     def need_category(self):
         """Bubble of a card without suggestion: guide the user to the category box."""

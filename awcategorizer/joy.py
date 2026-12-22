@@ -35,9 +35,41 @@ CONFETTI = ["#FF5C8A", "#FFC93C", "#2FB36B", "#3F8CFF", "#8E6CEF", "#14B8A6", "#
 CONF_COLORS = {"high": GOOD, "medium": "#C99400", "low": "#D9534F", "none": DIM}
 CONF_DOTS = {"high": 3, "medium": 2, "low": 1, "none": 0}
 
+WIN = sys.platform == "win32"
+MAC = sys.platform == "darwin"
+
 FONT = "Segoe UI"
 FONT_BOLD = "Segoe UI Semibold"
 FONT_BLACK = "Segoe UI Black"
+MONO = "Consolas"
+_families = {}
+
+
+def _system_family(kind: str) -> str:
+    """The desktop's own UI (or monospace) font on macOS / Linux, looked up once."""
+    if kind not in _families:
+        family = "Helvetica"
+        try:
+            named = "TkFixedFont" if kind == "mono" else "TkDefaultFont"
+            family = tkfont.nametofont(named).actual("family")
+            if kind == "ui" and not MAC:  # Linux: prefer a modern sans if installed
+                have = set(tkfont.families())
+                family = next((f for f in ("Inter", "Cantarell", "Ubuntu", "Noto Sans", "DejaVu Sans")
+                               if f in have), family)
+        except (tk.TclError, RuntimeError):
+            pass
+        _families[kind] = family
+    return _families[kind]
+
+
+def ft(family, size):
+    """Font tuple. Windows: the Segoe UI weights as designed. macOS / Linux: the system font, bold for the
+    semibold and black weights."""
+    if WIN:
+        return (family, size)
+    if family == MONO:
+        return (_system_family("mono"), size)
+    return (_system_family("ui"), size, "bold" if family in (FONT_BOLD, FONT_BLACK) else "normal")
 
 
 def _rgb(c):
@@ -254,7 +286,7 @@ class PillButton(tk.Canvas):
 
     def __init__(self, master, text, command=None, kind="primary", size="normal", bg=BG, icon=None, **kw):
         self.kind, self.command, self._text, self.icon = kind, command, text, icon
-        self.font = tkfont.Font(family=FONT_BOLD, size=13 if size == "big" else 10)
+        self.font = tkfont.Font(font=ft(FONT_BOLD, 13 if size == "big" else 10))
         self.h = 50 if size == "big" else 34
         self.padx = 28 if size == "big" else 16
         super().__init__(master, height=self.h + 8, highlightthickness=0, bd=0, bg=bg, cursor="hand2",
@@ -458,7 +490,7 @@ class Donut(tk.Canvas):
         if not Motion.enabled:
             return
         c = self.size / 2
-        tid = self.create_text(c, self.ring + 4, text=text, fill=GOOD, font=(FONT_BLACK, 13), tags="floating")
+        tid = self.create_text(c, self.ring + 4, text=text, fill=GOOD, font=ft(FONT_BLACK, 13), tags="floating")
 
         def step(t):
             self.coords(tid, c, self.ring + 4 - 22 * t)
@@ -510,12 +542,12 @@ class Donut(tk.Canvas):
                             outline="#FFFFFF", width=max(4, self.ring // 3), tags="ring")
         c, cy = self.size / 2, self.size / 2 + 6
         txt = "\u2013" if self.percent is None else f"{self.percent:.0f}%"
-        self.create_text(c, cy - 9, text=txt, fill=TEXT, font=(FONT_BLACK, int(self.size / 6.8)), tags="ring")
+        self.create_text(c, cy - 9, text=txt, fill=TEXT, font=ft(FONT_BLACK, int(self.size / 6.8)), tags="ring")
         if show_preview and self.percent is not None:
             self.create_text(c, cy + 18, text=f"\u2192 {min(100.0, self.percent + 100 * self.preview):.0f}%",
-                             fill="#1E8A50", font=(FONT_BOLD, 10), tags="ring")
+                             fill="#1E8A50", font=ft(FONT_BOLD, 10), tags="ring")
         else:
-            self.create_text(c, cy + 18, text=self.label, fill=MUTED, font=(FONT, 9), tags="ring")
+            self.create_text(c, cy + 18, text=self.label, fill=MUTED, font=ft(FONT, 9), tags="ring")
         self.tag_raise("floating")
 
 
@@ -585,7 +617,7 @@ class ShimmerBar(tk.Canvas):
 # ---------------------------------------------------------------- confetti & sparkles
 def confetti(root, count=110, max_seconds=3.0):
     """Confetti burst over the window (celebration), in a transparent overlay that a click dismisses."""
-    if not Motion.enabled or count <= 0:
+    if not Motion.enabled or count <= 0 or not WIN:  # needs a colour-keyed overlay (Windows only)
         return
     key = "#010203"
     try:
@@ -705,7 +737,14 @@ class ScrollList(tk.Frame):
         while w is not None:
             if w is self:
                 if self.sb.winfo_ismapped():
-                    self.canvas.yview_scroll(int(-e.delta / 120) * 2, "units")
+                    if getattr(e, "num", None) in (4, 5):  # Linux (X11): Button-4 up, Button-5 down
+                        step = -2 if e.num == 4 else 2
+                    elif MAC:  # macOS: small deltas, one per notch / trackpad step
+                        step = -e.delta
+                    else:
+                        step = int(-e.delta / 120) * 2
+                    if step:
+                        self.canvas.yview_scroll(step, "units")
                 return
             w = getattr(w, "master", None)
 

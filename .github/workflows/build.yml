@@ -1,0 +1,105 @@
+# Builds the macOS (Apple Silicon) and Linux (x86_64) versions with build.py, tests them and keeps the
+# downloads as workflow artifacts. When a release is published, or a tag is given when starting the
+# workflow by hand, the downloads are attached to that release. The Windows .exe is built with build.py
+# on Windows.
+name: Build macOS and Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Attach the builds to this release tag (leave empty to only build)"
+        required: false
+        default: ""
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest     # Apple Silicon (arm64)
+            label: macOS arm64
+          - os: ubuntu-22.04     # x86_64; the older glibc lets the binary run on more distributions
+            label: Linux x86_64
+    env:
+      NAME: K26K-ActivityWatch-Categorizer
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Linux packages (Tk, virtual display, fonts)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libtk8.6 fonts-dejavu-core
+
+      - name: Pillow for the test screenshots
+        run: python -m pip install --disable-pip-version-check pillow
+
+      - name: Smoke test from source (window and dialogs)
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a -s "-screen 0 1440x900x24" python .github/scripts/smoke_gui.py shots/source
+          else
+            python .github/scripts/smoke_gui.py shots/source
+          fi
+
+      - name: Build
+        run: python build.py
+
+      - name: Test the built program
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            BIN="dist/$NAME"
+          else
+            BIN="dist/$NAME.app/Contents/MacOS/$NAME"
+          fi
+          "$BIN" --version
+          "$BIN" --auto --dry-run || echo "(no ActivityWatch on the build machine: an error above is expected)"
+          cat > launch.sh <<'EOF'
+          "$1" & PID=$!
+          sleep 12
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('shots/built-main.png')" || true
+          if kill -0 $PID 2>/dev/null; then echo "window still running after 12 s: OK"; kill $PID; else echo "program exited early"; exit 1; fi
+          EOF
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a -s "-screen 0 1440x900x24" bash launch.sh "$BIN"
+          else
+            bash launch.sh "$BIN"
+          fi
+
+      - name: Keep the downloads
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ runner.os }}-build
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.sha256
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ runner.os }}-screenshots
+          path: shots/
+
+      - name: Attach to the release
+        if: github.event_name == 'release' || inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" dist/*.zip dist/*.tar.gz dist/*.sha256 --clobber --repo "$GITHUB_REPOSITORY"

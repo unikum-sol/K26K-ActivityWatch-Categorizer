@@ -1,16 +1,25 @@
-"""Build dist\\K26K-ActivityWatch-Categorizer.exe with PyInstaller.
+"""Build K26K ActivityWatch Categorizer with PyInstaller, on the system you run it on.
 
-    python build.py          (or double-click build.bat)
+    python build.py          (Windows: or double-click build.bat;  macOS / Linux: python3 build.py)
 
-Creates a separate virtual environment in .build-venv\\ (your normal Python stays untouched),
-installs requirements-build.txt there and builds a single-file Windows .exe without console window.
+Creates a separate virtual environment in .build-venv (your normal Python stays untouched), installs
+requirements-build.txt there and builds:
+
+    Windows  dist/K26K-ActivityWatch-Categorizer.exe                   single file, no console window
+    macOS    dist/K26K-ActivityWatch-Categorizer.app  and  dist/K26K-ActivityWatch-Categorizer-macOS-<arch>.zip
+    Linux    dist/K26K-ActivityWatch-Categorizer      and  dist/K26K-ActivityWatch-Categorizer-linux-<arch>.tar.gz
+
+plus a .sha256 file for the download. PyInstaller cannot cross-compile: build each system on that system
+(the GitHub workflow .github/workflows/build.yml does macOS and Linux).
 """
 
 import hashlib
 import os
+import platform
 import re
 import subprocess
 import sys
+import tarfile
 import venv
 from pathlib import Path
 
@@ -19,6 +28,8 @@ VENV = ROOT / ".build-venv"
 BUILD = ROOT / "build"
 DIST = ROOT / "dist"
 NAME = "K26K-ActivityWatch-Categorizer"
+WIN = sys.platform == "win32"
+MAC = sys.platform == "darwin"
 
 
 def version() -> str:
@@ -59,32 +70,65 @@ def version_file(ver: str) -> Path:
     return path
 
 
+def sha256_file(path: Path):
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    # LF line ending, so "sha256sum -c" / "shasum -a 256 -c" work everywhere
+    (path.parent / f"{path.name}.sha256").write_bytes(f"{digest}  {path.name}\n".encode("ascii"))
+    return digest
+
+
+def arch() -> str:
+    m = platform.machine().lower()
+    return {"amd64": "x86_64", "aarch64": "arm64"}.get(m, m)
+
+
 def main():
-    if sys.platform != "win32":
-        sys.exit("The .exe can only be built on Windows.")
     ver = version()
-    py = VENV / "Scripts" / "python.exe"
+    py = VENV / ("Scripts/python.exe" if WIN else "bin/python")
     if not py.exists():
         print(f"Creating build environment in {VENV} ...")
         venv.EnvBuilder(with_pip=True).create(VENV)
     run(py, "-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", ROOT / "requirements-build.txt")
 
-    run(py, "-m", "PyInstaller",
-        "--noconfirm", "--clean", "--onefile", "--windowed",
-        "--name", NAME,
-        "--version-file", version_file(ver),
-        "--icon", ROOT / "assets" / "icon.ico",                               # icon of the .exe file
-        "--add-data", f"{ROOT / 'assets' / 'icon.ico'}{os.pathsep}assets",   # icon of the window
-        "--add-data", f"{ROOT / 'assets' / 'icon.png'}{os.pathsep}assets",   # logo in the header
-        "--specpath", BUILD, "--workpath", BUILD / "work", "--distpath", DIST,
-        ROOT / "categorizer.py")
+    assets = ROOT / "assets"
+    args = ["--noconfirm", "--clean", "--name", NAME,
+            "--add-data", f"{assets / 'icon.ico'}{os.pathsep}assets",   # icon of the window (Windows)
+            "--add-data", f"{assets / 'icon.png'}{os.pathsep}assets",   # logo in the header, window icon elsewhere
+            "--specpath", BUILD, "--workpath", BUILD / "work", "--distpath", DIST]
+    if WIN:
+        args += ["--onefile", "--windowed", "--version-file", version_file(ver), "--icon", assets / "icon.ico"]
+    elif MAC:  # an .app bundle (onedir: one-file apps are deprecated on macOS); icon.png is turned into .icns
+        args += ["--onedir", "--windowed", "--icon", assets / "icon.png",
+                 "--osx-bundle-identifier", "io.github.unikum-sol.k26k-activitywatch-categorizer"]
+    else:
+        args += ["--onefile"]
+    run(py, "-m", "PyInstaller", *args, ROOT / "categorizer.py")
 
-    exe = DIST / f"{NAME}.exe"
-    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    # LF line ending, so "sha256sum -c" also works on Linux / Git Bash
-    (DIST / f"{NAME}.exe.sha256").write_bytes(f"{digest}  {exe.name}\n".encode("ascii"))
-    size = exe.stat().st_size / 1024 / 1024
-    print(f"\nBuilt {exe} ({size:.1f} MB), version {ver}\nSHA-256: {digest}")
+    if WIN:
+        out = DIST / f"{NAME}.exe"
+    elif MAC:
+        app = DIST / f"{NAME}.app"
+        plist = app / "Contents" / "Info.plist"
+        text = plist.read_text(encoding="utf-8")
+        text = re.sub(r"(<key>CFBundleShortVersionString</key>\s*<string>)[^<]*", rf"\g<1>{ver}", text)
+        plist.write_text(text, encoding="utf-8")
+        run("codesign", "--force", "--deep", "--sign", "-", app)  # ad-hoc signature again after the edit
+        out = DIST / f"{NAME}-macOS-{arch()}.zip"
+        out.unlink(missing_ok=True)
+        run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, out)  # keeps permissions and links
+    else:
+        binary = DIST / NAME
+        out = DIST / f"{NAME}-linux-{arch()}.tar.gz"
+        with tarfile.open(out, "w:gz") as tar:
+            info = tar.gettarinfo(str(binary), arcname=NAME)
+            info.mode = 0o755
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            with open(binary, "rb") as f:
+                tar.addfile(info, f)
+    digest = sha256_file(out)
+    size = out.stat().st_size / 1024 / 1024
+    print(f"\nBuilt {out} ({size:.1f} MB), version {ver}\nSHA-256: {digest}")
 
 
 if __name__ == "__main__":

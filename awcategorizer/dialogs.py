@@ -1,4 +1,5 @@
-"""Joyful dialogs: round cards that float over a softly dimmed window, instead of the grey Windows boxes.
+"""Joyful dialogs: round cards that float over a softly dimmed window, instead of the grey system boxes.
+On macOS and Linux (no colour-keyed windows there) the same card opens as a small normal window.
 
 confirm(...) -> bool, inform(...) -> None, ask_text(...) -> str | None. All are modal and keyboard friendly
 (Enter = main button, Esc = cancel, Tab between buttons)."""
@@ -7,7 +8,7 @@ import time
 import tkinter as tk
 
 from . import joy
-from .joy import (BG, FONT, FONT_BLACK, FONT_BOLD, GOOD, LINE, MUTED, PRIMARY, SURFACE, TEXT, WARN, WARN_LINE,
+from .joy import (BG, FONT, FONT_BLACK, FONT_BOLD, GOOD, MONO, WIN, ft, LINE, MUTED, PRIMARY, SURFACE, TEXT, WARN, WARN_LINE,
                   Motion, PillButton, alive, mix, rounded_rect, star)
 
 KEY = "#010203"          # transparent corners of the card
@@ -36,13 +37,20 @@ class _Dialog(tk.Toplevel):
         self.withdraw()
         if app.state() == "iconic":  # a dialog needs the window: bring it back first (no update() here:
             app.deiconify()          # running the event loop mid-construction could start other dialogs)
-        self.overrideredirect(True)
         self.transient(app)  # owned by the window: always stays above it, also after switching apps
-        self.configure(bg=KEY)
-        self.attributes("-transparentcolor", KEY)
-        self.backdrop = self._make_backdrop()
+        self._focus_tries = 0
+        if WIN:  # borderless round card with transparent corners over a dimmed window
+            self.overrideredirect(True)
+            self.configure(bg=KEY)
+            self.attributes("-transparentcolor", KEY)
+            self.backdrop = self._make_backdrop()
+        else:  # macOS / Linux: a normal window (keeps keyboard focus reliable there), no backdrop
+            self.title(title)
+            self.resizable(False, False)
+            self.configure(bg=SURFACE)
+            self.backdrop = None
 
-        self.cv = tk.Canvas(self, bg=KEY, highlightthickness=0, bd=0, width=W)
+        self.cv = tk.Canvas(self, bg=KEY if WIN else SURFACE, highlightthickness=0, bd=0, width=W)
         self.cv.pack()
         f = tk.Frame(self.cv, bg=SURFACE)
         inner = W - 2 * PAD
@@ -54,36 +62,36 @@ class _Dialog(tk.Toplevel):
         self.kind = kind
         self.pop = 0.0
         self._draw_badge()
-        tk.Label(head, text=title, font=(FONT_BLACK, 14), fg=TEXT, bg=SURFACE, justify="left", anchor="w",
+        tk.Label(head, text=title, font=ft(FONT_BLACK, 14), fg=TEXT, bg=SURFACE, justify="left", anchor="w",
                  wraplength=inner - 90).pack(side="left", fill="x", expand=True, padx=(10, 0))  # centred on the badge
 
         if body:
-            tk.Label(f, text=self._cap(body), font=(FONT, 10), fg=TEXT, bg=SURFACE, justify="left", anchor="w",
+            tk.Label(f, text=self._cap(body), font=ft(FONT, 10), fg=TEXT, bg=SURFACE, justify="left", anchor="w",
                      wraplength=inner).pack(fill="x", pady=(14, 0))
         if code:  # raw technical text (an error message): small, muted, out of the way
             box = self._box(f, mix(LINE, SURFACE, 0.55), LINE)
             box.configure(padx=12, pady=8)
-            tk.Label(box, text=self._cap(code, 6), font=("Consolas", 9), fg=MUTED, bg=box["bg"], justify="left",
+            tk.Label(box, text=self._cap(code, 6), font=ft(MONO, 9), fg=MUTED, bg=box["bg"], justify="left",
                      anchor="w", wraplength=inner - 30).pack(fill="x")
         if after:
-            tk.Label(f, text=after, font=(FONT, 10), fg=TEXT, bg=SURFACE, justify="left", anchor="w",
+            tk.Label(f, text=after, font=ft(FONT, 10), fg=TEXT, bg=SURFACE, justify="left", anchor="w",
                      wraplength=inner).pack(fill="x", pady=(14, 0))
         if details:
             box = self._box(f, mix(WARN_LINE, SURFACE, 0.78), mix(WARN_LINE, SURFACE, 0.35))
             if details_title:
-                tk.Label(box, text=details_title, font=(FONT_BOLD, 9), fg=WARN, bg=box["bg"], justify="left",
+                tk.Label(box, text=details_title, font=ft(FONT_BOLD, 9), fg=WARN, bg=box["bg"], justify="left",
                          anchor="w", wraplength=inner - 32).pack(fill="x")
             for line in details[:10]:
-                tk.Label(box, text="\u2022  " + line, font=(FONT, 9), fg=TEXT, bg=box["bg"], justify="left",
+                tk.Label(box, text="\u2022  " + line, font=ft(FONT, 9), fg=TEXT, bg=box["bg"], justify="left",
                          anchor="w", wraplength=inner - 32).pack(fill="x", pady=(3, 0))
             if len(details) > 10:
-                tk.Label(box, text=f"\u2026 +{len(details) - 10}", font=(FONT, 9), fg=MUTED, bg=box["bg"],
+                tk.Label(box, text=f"\u2026 +{len(details) - 10}", font=ft(FONT, 9), fg=MUTED, bg=box["bg"],
                          anchor="w").pack(fill="x", pady=(3, 0))
         if entry:
             wrap = tk.Frame(f, bg=SURFACE, highlightthickness=2, highlightbackground=LINE, highlightcolor=PRIMARY)
             wrap.pack(fill="x", pady=(14, 0))
             self.var = tk.StringVar()
-            self.entry = tk.Entry(wrap, textvariable=self.var, font=(FONT, 11), relief="flat", bd=0, bg=SURFACE,
+            self.entry = tk.Entry(wrap, textvariable=self.var, font=ft(FONT, 11), relief="flat", bd=0, bg=SURFACE,
                                   fg=TEXT, insertbackground=PRIMARY)
             self.entry.pack(fill="x", padx=10, pady=7)
         if tip:
@@ -93,7 +101,7 @@ class _Dialog(tk.Toplevel):
             icon = tk.Canvas(row, width=18, height=18, bg=box["bg"], highlightthickness=0, bd=0)
             star(icon, 9, 9, 7, fill=PRIMARY, outline="")
             icon.pack(side="left", anchor="n", pady=(1, 0))
-            tk.Label(row, text=tip, font=(FONT, 9), fg=MUTED, bg=box["bg"], justify="left", anchor="w",
+            tk.Label(row, text=tip, font=ft(FONT, 9), fg=MUTED, bg=box["bg"], justify="left", anchor="w",
                      wraplength=inner - 58).pack(side="left", fill="x", expand=True, padx=(8, 0))
 
         buttons = tk.Frame(f, bg=SURFACE)
@@ -112,7 +120,8 @@ class _Dialog(tk.Toplevel):
         f.update_idletasks()
         self.h = f.winfo_reqheight() + 2 * PAD - 8
         self.cv.configure(height=self.h)
-        rounded_rect(self.cv, 1, 1, W - 1, self.h - 1, 24, fill=SURFACE, outline=LINE, width=1)
+        if WIN:
+            rounded_rect(self.cv, 1, 1, W - 1, self.h - 1, 24, fill=SURFACE, outline=LINE, width=1)
 
         # Guard: Enter/Space do nothing until the dialog has been visible for a moment, and a key that is
         # being held (auto-repeat, e.g. Ctrl+Enter from the main window) never confirms.
@@ -131,7 +140,8 @@ class _Dialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         self._last_area = None
         self.show()
-        self.after(200, self._follow)
+        if WIN:
+            self.after(200, self._follow)
 
     # ------------------------------------------------------------ helpers
     @staticmethod
@@ -160,10 +170,11 @@ class _Dialog(tk.Toplevel):
         return a.winfo_rootx(), a.winfo_rooty(), a.winfo_width(), a.winfo_height()
 
     def _place(self, rise=0.0):
-        if not alive(self) or not alive(self.backdrop):
+        if not alive(self) or (WIN and not alive(self.backdrop)):
             return
         x, y, w, h = self._area()
-        self.backdrop.geometry(f"{w}x{h}+{x}+{y}")
+        if self.backdrop is not None:
+            self.backdrop.geometry(f"{w}x{h}+{x}+{y}")
         cx = x + (w - W) // 2
         cy = y + max(20, int((h - self.h) * 0.42)) + int(rise)
         self.geometry(f"{W}x{self.h}+{cx}+{cy}")
@@ -204,30 +215,34 @@ class _Dialog(tk.Toplevel):
             cv.create_line(cx - 8 * s, cy, cx + 8 * s, cy, fill="#FFFFFF", width=4, capstyle="round")
             cv.create_line(cx, cy - 8 * s, cx, cy + 8 * s, fill="#FFFFFF", width=4, capstyle="round")
         else:
-            cv.create_text(cx, cy + 1, text=sym, fill="#FFFFFF", font=(FONT_BLACK, int(17 * min(s, 1.2))))
+            cv.create_text(cx, cy + 1, text=sym, fill="#FFFFFF", font=ft(FONT_BLACK, int(17 * min(s, 1.2))))
 
     # ---------------------------------------------------------------- life
     def show(self):
         self._opened = time.perf_counter()
         self._in = Motion(self)
-        self._place(14)
+        self._place(14 if WIN else 0)
         self.deiconify()
-        self.lift(self.backdrop)
+        if self.backdrop is not None:
+            self.lift(self.backdrop)
         if Motion.enabled:
             self.attributes("-alpha", 0.0)
 
             def step(t):
                 if not alive(self):
                     return
-                self.backdrop.attributes("-alpha", DIM_ALPHA * min(1.0, joy.ease_out_cubic(t / 0.6)))
+                if self.backdrop is not None:
+                    self.backdrop.attributes("-alpha", DIM_ALPHA * min(1.0, joy.ease_out_cubic(t / 0.6)))
                 k = max(0.0, (t - 0.2) / 0.8)  # the card follows once the backdrop is mostly there
                 self.attributes("-alpha", min(1.0, k * 6))  # ~40 ms fade: never see-through for long
-                self._place(14 * (1 - joy.ease_out_back(k)))
+                if WIN:  # a borderless card can rise; a normal window is not moved around
+                    self._place(14 * (1 - joy.ease_out_back(k)))
                 self.pop = min(1.0, max(0.0, (k - 0.1) / 0.9))
                 self._draw_badge()
             self._in.tween("in", 380, step, easing=lambda t: t)
         else:
-            self.backdrop.attributes("-alpha", DIM_ALPHA)
+            if self.backdrop is not None:
+                self.backdrop.attributes("-alpha", DIM_ALPHA)
             self.pop = 1.0
             self._draw_badge()
         self.after(10, self._focus)
@@ -235,11 +250,15 @@ class _Dialog(tk.Toplevel):
     def _focus(self):
         if not alive(self):
             return
-        self._prev_grab = self.app.grab_current()  # a dialog below this one (should they ever stack)
+        if self._focus_tries == 0:
+            self._prev_grab = self.app.grab_current()  # a dialog below this one (should they ever stack)
         try:
             self.grab_set()
-        except tk.TclError:
-            pass
+        except tk.TclError:  # not mapped yet (window managers on Linux take a moment): try again shortly
+            self._focus_tries += 1
+            if self._focus_tries < 40 and not self.closing:
+                self.after(50, self._focus)
+                return
         self.focus_force()
         (self.entry or self.ok_btn).focus_set()
 
@@ -299,7 +318,7 @@ class _Dialog(tk.Toplevel):
 
         def gone():
             for w in (self, self.backdrop):
-                if alive(w):
+                if w is not None and alive(w):
                     w.destroy()
             if prev is not None and alive(prev) and prev is not self:
                 try:  # give modality and focus back to the dialog underneath
@@ -316,7 +335,8 @@ class _Dialog(tk.Toplevel):
         def step(t):
             if alive(self):
                 self.attributes("-alpha", 1 - t)
-                self.backdrop.attributes("-alpha", DIM_ALPHA * (1 - t))
+                if self.backdrop is not None and alive(self.backdrop):
+                    self.backdrop.attributes("-alpha", DIM_ALPHA * (1 - t))
         Motion(self).tween("out", 140, step, gone)
 
 
@@ -325,7 +345,7 @@ def _run(app, **kw):
         return None
     d = _Dialog(app, **kw)
     app.wait_window(d)
-    if alive(d.backdrop):
+    if d.backdrop is not None and alive(d.backdrop):
         d.backdrop.destroy()
     return d.result if alive(app) else None  # window closed meanwhile: treat as cancelled
 

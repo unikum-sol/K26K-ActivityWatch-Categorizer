@@ -1,8 +1,9 @@
 """Settings, cache and backup locations.
 
-Run from source: next to the program. Run as .exe: next to the .exe if that folder is writable
-(portable), otherwise in %LOCALAPPDATA%\\K26K-ActivityWatch-Categorizer (e.g. when the .exe is in
-Program Files). A bundled .exe must never use its own temporary unpack folder."""
+Run from source: next to the program. Built program on Windows / Linux: next to the .exe / binary if that
+folder is writable (portable), otherwise in the user data folder (%LOCALAPPDATA%, ~/.local/share).
+macOS app: always ~/Library/Application Support. All in a folder K26K-ActivityWatch-Categorizer.
+A bundled program must never use its own temporary unpack folder."""
 
 import json
 import os
@@ -22,15 +23,27 @@ def _writable(folder: Path) -> bool:
         return False
 
 
+def _user_dir() -> Path:
+    """Per-user data folder of the operating system."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    folder = base / APP_DIR_NAME
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def _data_dir() -> Path:
-    if getattr(sys, "frozen", False):  # PyInstaller .exe
+    if getattr(sys, "frozen", False):  # PyInstaller build
+        if sys.platform == "darwin":  # never write into the .app bundle (it would break its signature)
+            return _user_dir()
         exe_dir = Path(sys.executable).resolve().parent
         if _writable(exe_dir):
             return exe_dir
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-        folder = base / APP_DIR_NAME
-        folder.mkdir(parents=True, exist_ok=True)
-        return folder
+        return _user_dir()
     return Path(__file__).resolve().parent.parent
 
 

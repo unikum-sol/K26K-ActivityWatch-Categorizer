@@ -1,4 +1,5 @@
-# Only needed to build the .exe (build.py installs these into .build-venv\).
+# Only needed to build the program (build.py installs these into .build-venv). Pillow also turns
+# icon.png into the macOS .icns icon.
 pyinstaller==6.22.3
 anthropic==2.24.0
-pillow==13.0.0  # only for assets/make_icon.py
+pillow==13.0.0  # assets/make_icon.py and the macOS icon
