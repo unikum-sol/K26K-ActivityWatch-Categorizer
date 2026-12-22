@@ -8,13 +8,18 @@ into categories. It looks at every program that still shows up as *Uncategorized
 
 *Deutsche Anleitung weiter unten.*
 
-Tested with ActivityWatch **v0.14** (aw-server, Windows).
+Tested with ActivityWatch **v0.14** (aw-server, Windows). Also available for **macOS** (Apple Silicon) and
+**Linux** (x86_64): there the window and dialogs are tested automatically on every build, but the tool has not
+yet been tried against a real ActivityWatch on those systems, and the local Windows info (step 2 below) is
+Windows-only, so recognition relies on the internet lookups.
 
 The interface is inspired by the book *Joyful: The Surprising Power of Ordinary Things to Create
 Extraordinary Happiness* by **Ingrid Fetell Lee** and its ten "aesthetics of joy" (energy, abundance,
 freedom, harmony, play, surprise, transcendence, magic, celebration, renewal): warm colors, round shapes,
 a donut that fills up as your time finds a home, small check-mark sparkles and confetti when rules are
 written. Animations follow the Windows setting "Show animations" and can be switched off in the app.
+On macOS and Linux the dialogs open as small normal windows; the round floating cards and the dimmed
+background are Windows-only.
 This is an independent project, not affiliated with or endorsed by the author.
 
 ## Download
@@ -29,18 +34,38 @@ No Python needed. ActivityWatch must be running (http://localhost:5600).
   (e.g. `C:\Program Files`), they go to `%LOCALAPPDATA%\K26K-ActivityWatch-Categorizer`.
 - `K26K-ActivityWatch-Categorizer.exe --auto` works like `python categorizer.py --auto` (see below).
 
+**macOS (Apple Silicon):** download `K26K-ActivityWatch-Categorizer-macOS-arm64.zip`, unzip it and move the
+app to *Applications*. It is not notarized by Apple, so the first start is blocked: open *System Settings →
+Privacy & Security*, scroll down and click *Open Anyway* (or run
+`xattr -dr com.apple.quarantine /Applications/K26K-ActivityWatch-Categorizer.app` once).
+Settings, cache and backups go to `~/Library/Application Support/K26K-ActivityWatch-Categorizer`.
+Command line: `/Applications/K26K-ActivityWatch-Categorizer.app/Contents/MacOS/K26K-ActivityWatch-Categorizer --auto`.
+
+**Linux (x86_64, glibc 2.35 or newer, e.g. Ubuntu 22.04+, Debian 12+, Fedora 36+):**
+```
+tar xzf K26K-ActivityWatch-Categorizer-linux-x86_64.tar.gz
+./K26K-ActivityWatch-Categorizer
+```
+Settings are stored next to the program, or in `~/.local/share/K26K-ActivityWatch-Categorizer` if that folder
+is not writable.
+
+Check a download: `sha256sum -c <file>.sha256` (Linux, Git Bash) or `shasum -a 256 -c <file>.sha256` (macOS).
+
 ## Start from source
 
-Requirements: Windows, Python 3.9+ and a running ActivityWatch (http://localhost:5600).
+Requirements: Python 3.9+ with Tkinter and a running ActivityWatch (http://localhost:5600).
+On Linux, Tkinter may be a separate package (`sudo apt install python3-tk`, `sudo dnf install python3-tkinter`).
 
-- Double-click **`K26K-ActivityWatch-Categorizer.pyw`** (or `start.bat`) – opens the window.
+- Windows: double-click **`K26K-ActivityWatch-Categorizer.pyw`** (or `start.bat`) – opens the window.
+  macOS / Linux: `python3 categorizer.py`.
 - Click **Scan**. Every uncategorized program becomes a card with its time, the evidence and a suggested category.
   - The three dots show the confidence: ●●● high, ●●○ medium, ●○○ low, ○○○ nothing found.
   - High/medium cards are ticked automatically. Click the round check on a card (or press Space) to change that.
   - Select a card to see *why* it got its suggestion in the side panel. Pick another category there and
     click **Set** (or choose `➕ ...` for a new one, e.g. `Media > Games`).
   - **Ignore program** hides a program in future scans.
-  - Keys: ↑ ↓ move, Space tick, Ctrl+A select all, Ctrl+Enter write, Esc back to the list.
+  - Keys: ↑ ↓ move, Space tick, Ctrl+A select all, Ctrl+Enter write, Esc back to the list
+    (on a Mac also Cmd+A and Cmd+Return).
 - Click **Write to ActivityWatch**. A backup of your categories is saved to `backups\` first.
   Reload the ActivityWatch web UI (F5).
 
@@ -95,15 +120,26 @@ python categorizer.py --auto             # write rules with "high" confidence
 Output is also appended to `categorizer.log`. For a daily run, create a task in the Windows Task Scheduler
 that runs `start.bat --auto`. Set `"auto_min_confidence": "medium"` in `config.json` to be less strict.
 
-## Build the .exe yourself
+## Build it yourself
 
 ```
-python build.py        (or double-click build.bat)
+python build.py        (Windows: or double-click build.bat;  macOS / Linux: python3 build.py)
 ```
 
-This creates a separate build environment in `.build-venv\` (your normal Python stays untouched),
+This creates a separate build environment in `.build-venv` (your normal Python stays untouched),
 installs the pinned versions from `requirements-build.txt` (PyInstaller, and the `anthropic` package so the
-Claude engine works in the .exe) and writes `dist\K26K-ActivityWatch-Categorizer.exe` plus a `.sha256` file.
+Claude engine works in the built program) and builds for the system you run it on, plus a `.sha256` file:
+
+| System | Result in `dist/` |
+|---|---|
+| Windows | `K26K-ActivityWatch-Categorizer.exe` (one file, no console window) |
+| macOS | `K26K-ActivityWatch-Categorizer.app` and the zipped `K26K-ActivityWatch-Categorizer-macOS-<arch>.zip` |
+| Linux | `K26K-ActivityWatch-Categorizer` (one file) and `K26K-ActivityWatch-Categorizer-linux-<arch>.tar.gz` |
+
+PyInstaller cannot build for another system, so each one is built on that system. The GitHub workflow
+[`.github/workflows/build.yml`](.github/workflows/build.yml) builds macOS (Apple Silicon) and Linux in the cloud,
+runs a window-and-dialog test, starts the built program and attaches the downloads to a published release.
+You can also start it by hand under *Actions → Build macOS and Linux → Run workflow*.
 The icon is `assets\icon.ico`; it is drawn by `assets\make_icon.py`
 (run `.build-venv\Scripts\python assets\make_icon.py` after changing it).
 
@@ -111,15 +147,15 @@ The icon is `assets\icon.ico`; it is drawn by `assets\make_icon.py`
 
 **From source, the free Web engine uses only the Python standard library.** The window is built with
 Tkinter/Tcl-Tk, which ships with Python. All drawing and animations are the project's own code; the
-window uses the Windows system font *Segoe UI*.
+window uses the system font: *Segoe UI* on Windows, the system UI font on macOS and Linux.
 
 | Library | Used for | License |
 |---|---|---|
 | [anthropic](https://github.com/anthropics/anthropic-sdk-python) | Optional Claude AI engine (`pip install anthropic`) | Apache-2.0 |
-| [PyInstaller](https://pyinstaller.org) | Building the .exe (`build.py`); its bootloader is part of the .exe | GPL-2.0-or-later with bootloader exception |
-| [Pillow](https://python-pillow.org) | Only `assets/make_icon.py`, to draw the app icon | MIT-CMU |
+| [PyInstaller](https://pyinstaller.org) | Building the program (`build.py`); its bootloader is part of each download | GPL-2.0-or-later with bootloader exception |
+| [Pillow](https://python-pillow.org) | Only building: `assets/make_icon.py` draws the app icon, and PyInstaller turns it into the macOS icon; the GUI test takes screenshots with it | MIT-CMU |
 
-The released .exe contains the Python runtime (PSF license), Tcl/Tk (BSD-style), and the `anthropic` SDK
+The released programs (Windows, macOS, Linux) contain the Python runtime (PSF license), Tcl/Tk (BSD-style), and the `anthropic` SDK
 with its dependencies: httpx2, httpcore2, h11, anyio, sniffio, idna, pydantic, pydantic-core,
 annotated-types, typing-inspection, typing-extensions, jiter, truststore, docstring-parser and
 opentelemetry-api. These are under MIT, BSD-3-Clause, Apache-2.0 or PSF licenses, all compatible with GPL-3.0.
@@ -156,7 +192,10 @@ press *Save* there later, it can overwrite the new rules with its old copy.
 # Deutsch
 
 K26K ActivityWatch Categorizer sortiert **unkategorisierte** Zeit in ActivityWatch automatisch in Kategorien ein.
-Getestet mit ActivityWatch **v0.14** (aw-server, Windows).
+Getestet mit ActivityWatch **v0.14** (aw-server, Windows). Gibt es auch für **macOS** (Apple Silicon) und
+**Linux** (x86_64): Fenster und Dialoge werden dort bei jedem Build automatisch getestet, mit einem echten
+ActivityWatch auf diesen Systemen ist das Tool aber noch nicht ausprobiert. Die lokalen Windows-Infos fehlen
+dort, die Erkennung läuft dann über die Internet-Suche.
 
 **Design:** Die Oberfläche orientiert sich am Buch *Joyful* von **Ingrid Fetell Lee** und ihren zehn
 „Ästhetiken der Freude“ – warme Farben, runde Formen, ein Ring, der sich füllt, sobald deine Zeit ein Zuhause
@@ -168,7 +207,15 @@ nicht mit der Autorin verbunden.
 [neuesten Release](https://github.com/unikum-sol/K26K-ActivityWatch-Categorizer/releases/latest) laden und
 doppelklicken – kein Python nötig. Die exe ist nicht signiert; falls Windows SmartScreen warnt:
 *Weitere Informationen* → *Trotzdem ausführen*. Einstellungen liegen neben der exe.
-Selbst bauen: `python build.py` (oder `build.bat`).
+Selbst bauen: `python build.py` (oder `build.bat`), auf macOS/Linux `python3 build.py`.
+
+**macOS (Apple Silicon):** `…-macOS-arm64.zip` entpacken, App nach *Programme* ziehen. Sie ist nicht von Apple
+beglaubigt: beim ersten Start *Systemeinstellungen → Datenschutz & Sicherheit → Trotzdem öffnen* klicken.
+Einstellungen liegen in `~/Library/Application Support/K26K-ActivityWatch-Categorizer`.
+
+**Linux (x86_64, ab glibc 2.35, z. B. Ubuntu 22.04+):** `tar xzf …-linux-x86_64.tar.gz` und
+`./K26K-ActivityWatch-Categorizer` starten. Aus dem Quellcode: `python3 categorizer.py` (Tkinter ggf. mit
+`sudo apt install python3-tk` nachinstallieren).
 
 **Benutzung**
 
@@ -197,7 +244,7 @@ Für täglich: Windows-Aufgabenplanung mit `start.bat --auto`.
 - **Aus dem Quellcode:** Die kostenlose Web-Erkennung braucht nur die Python-Standardbibliothek; das Fenster
   ist Tkinter.
 - **Optional:** `anthropic` (Apache-2.0) für die Claude-KI.
-- **Nur zum Bauen der exe:** PyInstaller (GPL-2.0+ mit Bootloader-Ausnahme) und, nur für das Icon, Pillow (MIT-CMU).
+- **Nur zum Bauen:** PyInstaller (GPL-2.0+ mit Bootloader-Ausnahme) und, nur für das Icon, Pillow (MIT-CMU).
 - **In der exe enthalten:** Python, Tcl/Tk sowie `anthropic` mit seinen Abhängigkeiten (MIT/BSD/Apache-Lizenzen).
 - **Online-Dienste bei einer Suche:** Wikidata, Wikipedia, DuckDuckGo und die GitHub-Such-API. Sie bekommen
   Suchbegriffe aus dem Programm (Produktname, exe-Name, Ordnername und der Hauptteil eines Fenstertitels).

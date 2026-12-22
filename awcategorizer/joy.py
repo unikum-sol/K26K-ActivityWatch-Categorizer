@@ -67,6 +67,8 @@ def ft(family, size):
     semibold and black weights."""
     if WIN:
         return (family, size)
+    if MAC:  # Tk on macOS draws 1 pt as 1 px; the layout is made for 96 dpi like Windows and Linux
+        size = round(size * 96 / 72)
     if family == MONO:
         return (_system_family("mono"), size)
     return (_system_family("ui"), size, "bold" if family in (FONT_BOLD, FONT_BLACK) else "normal")
@@ -611,7 +613,14 @@ class ShimmerBar(tk.Canvas):
             self.create_rectangle(x1, 0, x2, h, fill=CONFETTI[i], outline="")
         if self.active and Motion.enabled:
             sx = (self.phase * (fw + 80)) - 40
-            self.create_rectangle(max(0, sx), 0, min(fw, sx + 30), h, fill="#FFFFFF", outline="", stipple="gray50")
+            a, b = max(0, sx), min(fw, sx + 30)
+            if MAC:  # no stipple patterns on macOS: lighten each colour band under the glint instead
+                for i in range(n):
+                    x1, x2 = max(a, i * seg), min(b, (i + 1) * seg, fw)
+                    if x2 > x1:
+                        self.create_rectangle(x1, 0, x2, h, fill=mix(CONFETTI[i], "#FFFFFF", 0.5), outline="")
+            elif b > a:
+                self.create_rectangle(a, 0, b, h, fill="#FFFFFF", outline="", stipple="gray50")
 
 
 # ---------------------------------------------------------------- confetti & sparkles

@@ -461,8 +461,6 @@ class App(tk.Tk):
         self.ov = None         # (segments, uncategorized seconds)
         self.q = queue.Queue()
         self.worker = None
-        if MAC:  # Tk on macOS counts 1 pt = 1 px; the layout is drawn for 96 dpi like Windows and Linux
-            self.tk.call("tk", "scaling", 96 / 72)
         try:
             if WIN:
                 self.iconbitmap(default=str(icon_path()))  # window, taskbar and dialogs
