@@ -3,6 +3,7 @@
     python categorizer.py                 open the window
     python categorizer.py --auto          categorize and write high-confidence rules without asking
     python categorizer.py --auto --dry-run   only show what would be written
+    python categorizer.py --update        install the newest release (built programs only)
 """
 
 import argparse
@@ -62,12 +63,35 @@ def run_auto(dry_run: bool, engine_override=None) -> int:
             f.write("\n".join(log_lines) + "\n")
 
 
+def run_update() -> int:
+    """Look for a new version and install it without a window. It is used from the next start on."""
+    from awcategorizer import __version__, updater
+    from awcategorizer.i18n import Translator
+    t = Translator("en")  # the log is always English
+    updater.remove_leftovers(seconds=0)
+    try:
+        release = updater.latest_release()
+        if updater.is_newer(release.version):
+            updater.install(release, restart=False)
+            text, code = f"updated from {__version__} to {release.version}", 0
+        else:
+            text, code = f"version {__version__} is up to date (latest release: {release.version})", 0
+    except updater.UpdateError as e:
+        text, code = f"ERROR: no update: {t(e.key)}" + (f" [{e.detail}]" if e.detail else ""), 1
+    print(text)
+    with open(LOG_PATH, "a", encoding="utf-8") as f:
+        f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
+    return code
+
+
 def main():
     from awcategorizer import __version__
     p = argparse.ArgumentParser(description="Automatically categorize uncategorized ActivityWatch time.")
     p.add_argument("--version", action="version", version=f"K26K ActivityWatch Categorizer {__version__}")
-    p.add_argument("--auto", action="store_true", help="run without window, write high-confidence rules")
+    todo = p.add_mutually_exclusive_group()
+    todo.add_argument("--auto", action="store_true", help="run without window, write high-confidence rules")
     p.add_argument("--dry-run", action="store_true", help="with --auto: only show suggestions")
+    todo.add_argument("--update", action="store_true", help="install the newest release without window")
     p.add_argument("--engine", choices=["web", "claude"], help="override the engine from config.json")
     p.add_argument("--lang", choices=["en", "de"], help="set the interface language and save it")
     args = p.parse_args()
@@ -78,9 +102,11 @@ def main():
         cfg["language"] = args.lang
         save_config(cfg)
 
+    if (args.auto or args.update) and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if args.update:
+        sys.exit(run_update())
     if args.auto:
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.exit(run_auto(args.dry_run, args.engine))
 
     from awcategorizer.gui import main as gui_main

@@ -10,8 +10,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-USER_AGENT = ("K26K-ActivityWatch-Categorizer/1.0 "
-              "(+https://github.com/unikum-sol/K26K-ActivityWatch-Categorizer) python-urllib")
+from .net import USER_AGENT, urlopen
+
 _TAG_RE = re.compile(r"<[^>]+>")
 _WORD_RE = re.compile(r"[a-z0-9äöüß]+")
 
@@ -23,7 +23,7 @@ def _get_json(url, timeout=15, retries=4, headers=None):
     delay = 2.0
     for attempt in range(retries + 1):
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urlopen(req, timeout) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             # GitHub signals an exhausted rate limit with 403 + x-ratelimit-remaining: 0

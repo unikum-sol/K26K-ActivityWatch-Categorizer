@@ -11,6 +11,9 @@ requirements-build.txt there and builds:
 
 plus a .sha256 file for the download. PyInstaller cannot cross-compile: build each system on that system
 (the GitHub workflow .github/workflows/build.yml does macOS and Linux).
+
+The update function finds its download by these file names (asset_name() in awcategorizer/updater.py), and the
+released programs in use look for them: do not rename the files.
 """
 
 import hashlib

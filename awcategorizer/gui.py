@@ -2,6 +2,7 @@
 
 import copy
 import math
+import os
 import queue
 import sys
 import threading
@@ -12,7 +13,7 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from . import __version__, claude_engine, dialogs
-from . import joy
+from . import joy, update_ui, updater
 from .aw import AWClient, AWError, add_app_to_category
 from .classify import CONF_ORDER, all_category_choices, describe_evidence
 from .config import load_config, save_config
@@ -90,6 +91,14 @@ def run_simulation(cfg, chosen, q, t):
         q.put(("apply_error", t("aw_error", err=e)))
     except Exception as e:
         q.put(("apply_error", f"{type(e).__name__}: {e}"))
+
+
+def run_update_search(q):
+    """Background search for a new version. Silent when it fails (offline, for example): it is asked again later."""
+    try:
+        q.put(("update", updater.latest_release()))
+    except Exception:
+        pass
 
 
 def pre_tick(s) -> bool:
@@ -409,7 +418,7 @@ class Toast:
         self.root = root
         self.cv = None
 
-    def show(self, title, body, color=GOOD, ms=7000):
+    def show(self, title, body, color=GOOD, ms=7000, on_click=None):
         self.hide()
         f_t, f_b = tkfont.Font(font=ft(FONT_BOLD, 11)), tkfont.Font(font=ft(FONT, 9))
         lines = body.splitlines()
@@ -423,7 +432,7 @@ class Toast:
         cv.create_text(46, 26, text=title, anchor="w", fill="#FFFFFF", font=f_t)
         for i, line in enumerate(lines):
             cv.create_text(46, 48 + 17 * i, text=fit(f_b, line, w - 60), anchor="w", fill="#D5D8E8", font=f_b)
-        cv.bind("<Button-1>", lambda e: self.hide())
+        cv.bind("<Button-1>", lambda e: (self.hide(), on_click and self.root.after(10, on_click)))
         rh = self.root.winfo_height()
         bottom = rh - 112  # above the footer buttons
 
@@ -459,6 +468,8 @@ class App(tk.Tk):
         self.applying = False
         self.entering_until = 0.0
         self.ov = None         # (segments, uncategorized seconds)
+        self.searched = False    # found out about updates since the start
+        self.updates_open = False
         self.q = queue.Queue()
         self.worker = None
         try:
@@ -487,6 +498,8 @@ class App(tk.Tk):
         self.bind("<Escape>", self.escape)
         threading.Thread(target=run_overview, args=(dict(self.cfg), self.q), daemon=True).start()
         self.after(100, self.poll)
+        self.after(1500, self.after_update)
+        self.after(4000, self.search_updates)  # once the first animations are over
 
     def style(self):
         st = ttk.Style(self)
@@ -535,8 +548,8 @@ class App(tk.Tk):
         t = self.t
         self.title(f'{t("title")} {__version__}')
 
-        # header: logo, name, animations, language
-        head = tk.Frame(self, bg=BG)
+        # header: logo, name, updates, animations, language
+        head = self.head = tk.Frame(self, bg=BG)
         head.pack(fill="x", padx=28, pady=(18, 4))
         try:
             self.logo = tk.PhotoImage(file=str(asset_path("icon.png"))).subsample(5)
@@ -549,7 +562,7 @@ class App(tk.Tk):
         self.label(names, t("subtitle"), 10, MUTED).pack(anchor="w")
 
         right = tk.Frame(head, bg=BG)
-        right.pack(side="right")
+        right.pack(side="right", padx=(12, 0))
         seg = tk.Frame(right, bg=BG)
         seg.pack(side="right")
         for code in LANGUAGES:  # segmented control: the active language is dark, not pink
@@ -558,6 +571,9 @@ class App(tk.Tk):
         self.anim_btn = PillButton(right, "", command=self.toggle_animations, kind="secondary")
         self.anim_btn.pack(side="right", padx=(0, 14))
         self.update_anim_button()
+        self.update_btn = PillButton(right, "", command=self.open_updates, kind="secondary")
+        self.update_btn.pack(side="right", padx=(0, 4))
+        self.show_update_button()
 
         # hero: donut, headline + legend + settings, scan button (packed first, so it is never squeezed)
         hero = tk.Frame(self, bg=BG)
@@ -683,6 +699,11 @@ class App(tk.Tk):
         elif not fits and not self.details_sb.winfo_manager():
             self.details_sb.pack(side="right", fill="y", before=self.details)
 
+    def fit_header(self):
+        """The window never gets so narrow that header buttons are cut off (depends on language and font)."""
+        self.update_idletasks()
+        self.minsize(max(980, self.head.winfo_reqwidth() + 2 * 28), 640)
+
     def update_anim_button(self):
         if not self.system_anim:
             text, icon = self.t("anim_off_windows"), "ring"
@@ -691,6 +712,7 @@ class App(tk.Tk):
         else:
             text, icon = self.t("anim_off"), "ring"
         self.anim_btn.set_text(text, icon=icon)
+        self.after_idle(self.fit_header)
 
     def toggle_animations(self):
         self.cfg["animations"] = not self.cfg.get("animations", True)
@@ -699,6 +721,72 @@ class App(tk.Tk):
         self.update_anim_button()
         if Motion.enabled:
             joy.sparkle(self.anim_btn, 22, self.anim_btn.winfo_height() / 2)
+
+    # -------------------------------------------------------------- updates
+    def show_update_button(self):
+        """The dot says whether the app looks for updates by itself; a new version gets the star."""
+        version = self.cfg.get("update_latest")
+        if updater.is_newer(version):
+            self.update_btn.set_text(self.t("upd_button_new", v=version), icon="star")
+        else:
+            off = self.cfg.get("update_check") == "never"
+            self.update_btn.set_text(self.t("upd_button"), icon="ring" if off else "dot")
+        self.after_idle(self.fit_header)
+
+    def search_updates(self):
+        """Look for a new version if the chosen interval says so. Asked again every hour while the app is open."""
+        if updater.due(self.cfg, starting=not self.searched):
+            threading.Thread(target=run_update_search, args=(self.q,), daemon=True).start()
+        self.after(3600 * 1000, self.search_updates)
+
+    def update_result(self, release, announce=False):
+        """Remember the answer of a search and show it on the button; announce: found in the background, say so."""
+        new = updater.is_newer(release.version)
+        if new and release.asset is None and updater.blocked() not in ("source", "system"):
+            return  # just published, the download for this system is still being built: ask again later
+        self.searched = True
+        self.cfg["update_last_check"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        self.cfg["update_latest"] = release.version if new else ""
+        self.save_quietly()
+        self.show_update_button()
+        if new and announce and not self.updates_open:
+            self.toast.show(self.t("upd_toast", v=release.version), self.t("upd_toast_body"),
+                            color=update_ui.COLOR, ms=12000, on_click=self.open_updates)
+            joy.sparkle(self.update_btn, 24, self.update_btn.winfo_height() / 2)
+
+    def set_update_interval(self, code):
+        self.cfg["update_check"] = code
+        self.save_quietly()
+        self.show_update_button()
+
+    def save_quietly(self):
+        try:
+            save_config(self.cfg)
+        except OSError:  # a full or write-protected disk must not get in the way here
+            pass
+
+    def open_updates(self):
+        if self.updates_open:
+            return
+        if self.applying:
+            self.flash_status(self.t("busy_writing"))
+            return
+        self.toast.hide()
+        self.updates_open = True
+        try:
+            updated = update_ui.show(self)
+        finally:
+            self.updates_open = False
+        if updated:  # the new version has been started
+            self.destroy()
+
+    def after_update(self):
+        """The first start of a new version: celebrate it, and delete the replaced program."""
+        old = updater.updated_from()
+        if old:
+            self.toast.show(self.t("upd_done_toast", v=__version__), self.t("upd_done_body", old=old))
+            joy.confetti(self, count=60)
+        threading.Thread(target=updater.remove_leftovers, daemon=True).start()
 
     def change_language(self, code):
         if code == self.t.lang:
@@ -1158,7 +1246,7 @@ class App(tk.Tk):
 
     def poll(self):
         try:
-            while True:
+            while not updater.replaced:  # after an update this window only waits to be closed
                 msg = self.q.get_nowait()
                 try:
                     self.handle(msg)
@@ -1213,6 +1301,8 @@ class App(tk.Tk):
             if self.colors.map != before:
                 for iid in self.cards:
                     self.redraw(iid)
+        elif kind == "update":
+            self.update_result(msg[1], announce=True)
         elif kind == "overview_failed":
             if self.state_ == "ready":
                 self.status.config(text=self.t("aw_offline"))
@@ -1364,3 +1454,8 @@ def main():
         App().mainloop()
     finally:
         precise_timer(False)
+    for thread in threading.enumerate():  # closed during an update: let it clean up, or finish the exchange
+        if isinstance(thread, updater.Job):
+            thread.join()
+    if updater.replaced:  # skip Python's own shutdown, which may read from the exchanged program file
+        os._exit(0)

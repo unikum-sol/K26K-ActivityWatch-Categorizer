@@ -23,17 +23,16 @@ BADGES = {  # kind -> (circle colour, symbol)
     "warning": ("#E8A600", "!"),
     "error": ("#E2445C", "!"),
     "info": ("#3F8CFF", "i"),
+    "update": ("#8E6CEF", "up"),
 }
 
 
 class _Dialog(tk.Toplevel):
-    def __init__(self, app, kind, title, body="", details=None, details_title=None, tip=None,
-                 ok_text="OK", cancel_text=None, ok_icon=None, entry=False, code=None, after=None):
+    def __init__(self, app, **content):
         super().__init__(app)
         self.app, self.result, self.closing = app, None, False
         self._opened = float("inf")   # set when shown; confirming is "armed" ARM_SECONDS later
         self._last_key = 0.0
-        self.entry = None
         self.withdraw()
         if app.state() == "iconic":  # a dialog needs the window: bring it back first (no update() here:
             app.deiconify()          # running the event loop mid-construction could start other dialogs)
@@ -45,15 +44,33 @@ class _Dialog(tk.Toplevel):
             self.attributes("-transparentcolor", KEY)
             self.backdrop = self._make_backdrop()
         else:  # macOS / Linux: a normal window (keeps keyboard focus reliable there), no backdrop
-            self.title(title)
             self.resizable(False, False)
             self.configure(bg=SURFACE)
             self.backdrop = None
 
         self.cv = tk.Canvas(self, bg=KEY if WIN else SURFACE, highlightthickness=0, bd=0, width=W)
         self.cv.pack()
-        f = tk.Frame(self.cv, bg=SURFACE)
+        self.content = None
+        self._fill(**content)
+        self.bind("<Return>", self._enter)
+        self.bind("<KP_Enter>", lambda e: self._enter(e, keypad=True))
+        self.bind("<Escape>", lambda e: self.cancel())
+        self.protocol("WM_DELETE_WINDOW", self.cancel)
+        self._last_area = None
+        self.show()
+        if WIN:
+            self.after(200, self._follow)
+
+    def _fill(self, kind, title, body="", details=None, details_title=None, tip=None, ok_text="OK",
+              cancel_text=None, ok_icon=None, entry=False, code=None, after=None, extra=None):
+        """Build the content of the card. extra(frame) adds more widgets above the buttons."""
+        if self.content is not None:
+            self.content.destroy()
+        self.cv.delete("all")
+        f = self.content = tk.Frame(self.cv, bg=SURFACE)
         inner = W - 2 * PAD
+        if not WIN:
+            self.title(title)
 
         head = tk.Frame(f, bg=SURFACE)
         head.pack(fill="x")
@@ -87,6 +104,7 @@ class _Dialog(tk.Toplevel):
             if len(details) > 10:
                 tk.Label(box, text=f"\u2026 +{len(details) - 10}", font=ft(FONT, 9), fg=MUTED, bg=box["bg"],
                          anchor="w").pack(fill="x", pady=(3, 0))
+        self.entry = None
         if entry:
             wrap = tk.Frame(f, bg=SURFACE, highlightthickness=2, highlightbackground=LINE, highlightcolor=PRIMARY)
             wrap.pack(fill="x", pady=(14, 0))
@@ -95,20 +113,16 @@ class _Dialog(tk.Toplevel):
                                   fg=TEXT, insertbackground=PRIMARY, highlightthickness=0)  # pink frame only
             self.entry.pack(fill="x", padx=10, pady=7)
         if tip:
-            box = self._box(f, mix(BG, SURFACE, 0.2), LINE)
-            row = tk.Frame(box, bg=box["bg"])
-            row.pack(fill="x")
-            icon = tk.Canvas(row, width=18, height=18, bg=box["bg"], highlightthickness=0, bd=0)
-            star(icon, 9, 9, 7, fill=PRIMARY, outline="")
-            icon.pack(side="left", anchor="n", pady=(1, 0))
-            tk.Label(row, text=tip, font=ft(FONT, 9), fg=MUTED, bg=box["bg"], justify="left", anchor="w",
-                     wraplength=inner - 58).pack(side="left", fill="x", expand=True, padx=(8, 0))
+            self._tip(f, tip)
+        if extra:
+            extra(f)
 
         buttons = tk.Frame(f, bg=SURFACE)
         buttons.pack(fill="x", pady=(22, 0))
-        self.ok_btn = PillButton(buttons, ok_text, self.ok, kind="primary", bg=SURFACE, icon=ok_icon)
-        self.ok_btn.pack(side="right")
-        self.cancel_btn = None
+        self.ok_btn = self.cancel_btn = None
+        if ok_text:
+            self.ok_btn = PillButton(buttons, ok_text, self.ok, kind="primary", bg=SURFACE, icon=ok_icon)
+            self.ok_btn.pack(side="right")
         if cancel_text:
             self.cancel_btn = PillButton(buttons, cancel_text, self.cancel, kind="secondary", bg=SURFACE)
             self.cancel_btn.pack(side="right", padx=(0, 8))
@@ -134,14 +148,21 @@ class _Dialog(tk.Toplevel):
         if self.entry is not None:  # typing a space in the entry stays possible
             self.entry.bindtags(tuple(t for t in self.entry.bindtags() if t != guard))
             self.entry.bind("<KeyPress-Return>", self._guard_entry, add="+")
-        self.bind("<Return>", self._enter)
-        self.bind("<KP_Enter>", lambda e: self._enter(e, keypad=True))
-        self.bind("<Escape>", lambda e: self.cancel())
-        self.protocol("WM_DELETE_WINDOW", self.cancel)
-        self._last_area = None
-        self.show()
+
+    def replace(self, **content):
+        """Show something else in the open card. Its buttons are armed a moment later, like in a new dialog."""
+        self._fill(**content)
+        self._opened = time.perf_counter()
         if WIN:
-            self.after(200, self._follow)
+            self._place()
+        else:  # a normal window stays where the user has put it
+            self.geometry(f"{W}x{self.h}")
+
+        def step(t):
+            self.pop = t
+            self._draw_badge()
+        self._in.tween("pop", 300, step, easing=lambda t: t)
+        (self.entry or self.ok_btn or self.cancel_btn or self).focus_set()
 
     # ------------------------------------------------------------ helpers
     @staticmethod
@@ -156,6 +177,17 @@ class _Dialog(tk.Toplevel):
         box = tk.Frame(outer, bg=fill, padx=14, pady=10)
         box.pack(fill="x")
         return box
+
+    def _tip(self, parent, text):
+        """Quiet box with a small star."""
+        box = self._box(parent, mix(BG, SURFACE, 0.2), LINE)
+        row = tk.Frame(box, bg=box["bg"])
+        row.pack(fill="x")
+        icon = tk.Canvas(row, width=18, height=18, bg=box["bg"], highlightthickness=0, bd=0)
+        star(icon, 9, 9, 7, fill=PRIMARY, outline="")
+        icon.pack(side="left", anchor="n", pady=(1, 0))
+        tk.Label(row, text=text, font=ft(FONT, 9), fg=MUTED, bg=box["bg"], justify="left", anchor="w",
+                 wraplength=W - 2 * PAD - 58).pack(side="left", fill="x", expand=True, padx=(8, 0))
 
     def _make_backdrop(self):
         b = tk.Toplevel(self.app)
@@ -211,6 +243,10 @@ class _Dialog(tk.Toplevel):
         if sym == "check":
             cv.create_line(cx - 8 * s, cy + 1, cx - 2 * s, cy + 7 * s, cx + 9 * s, cy - 6 * s, fill="#FFFFFF",
                            width=4, capstyle="round", joinstyle="round")
+        elif sym == "up":
+            cv.create_line(cx, cy + 9 * s, cx, cy - 8 * s, fill="#FFFFFF", width=4, capstyle="round")
+            cv.create_line(cx - 7 * s, cy - 1 * s, cx, cy - 8 * s, cx + 7 * s, cy - 1 * s, fill="#FFFFFF",
+                           width=4, capstyle="round", joinstyle="round")
         elif sym == "plus":
             cv.create_line(cx - 8 * s, cy, cx + 8 * s, cy, fill="#FFFFFF", width=4, capstyle="round")
             cv.create_line(cx, cy - 8 * s, cx, cy + 8 * s, fill="#FFFFFF", width=4, capstyle="round")
@@ -260,7 +296,7 @@ class _Dialog(tk.Toplevel):
                 self.after(50, self._focus)
                 return
         self.focus_force()
-        (self.entry or self.ok_btn).focus_set()
+        (self.entry or self.ok_btn or self.cancel_btn or self).focus_set()
 
     ARM_SECONDS = 0.35
     REPEAT_GAP = 0.15
@@ -289,9 +325,13 @@ class _Dialog(tk.Toplevel):
         self.ok()
         return "break"
 
+    def _armed(self):
+        """Also a stray double click on the main window's button cannot confirm unseen."""
+        return time.perf_counter() - self._opened >= self.ARM_SECONDS
+
     def ok(self):
-        if self.closing or time.perf_counter() - self._opened < self.ARM_SECONDS:
-            return  # also a stray double click on the main window's button cannot confirm unseen
+        if self.closing or self.ok_btn is None or not self._armed():
+            return
         if self.entry is not None:
             value = self.var.get().strip()
             if not value:
@@ -340,10 +380,10 @@ class _Dialog(tk.Toplevel):
         Motion(self).tween("out", 140, step, gone)
 
 
-def _run(app, **kw):
+def _run(app, dialog=_Dialog, **kw):
     if not alive(app):
         return None
-    d = _Dialog(app, **kw)
+    d = dialog(app, **kw)
     app.wait_window(d)
     if d.backdrop is not None and alive(d.backdrop):
         d.backdrop.destroy()

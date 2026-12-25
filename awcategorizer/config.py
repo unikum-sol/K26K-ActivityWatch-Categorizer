@@ -13,7 +13,7 @@ from pathlib import Path
 APP_DIR_NAME = "K26K-ActivityWatch-Categorizer"
 
 
-def _writable(folder: Path) -> bool:
+def writable(folder: Path) -> bool:
     probe = folder / ".write-test"
     try:
         probe.write_text("x", encoding="utf-8")
@@ -41,7 +41,7 @@ def _data_dir() -> Path:
         if sys.platform == "darwin":  # never write into the .app bundle (it would break its signature)
             return _user_dir()
         exe_dir = Path(sys.executable).resolve().parent
-        if _writable(exe_dir):
+        if writable(exe_dir):
             return exe_dir
         return _user_dir()
     return Path(__file__).resolve().parent.parent
@@ -69,6 +69,9 @@ DEFAULTS = {
     "github_token": "",
     # Optional: force a concept onto a category, e.g. {"games": ["Gaming"]}
     "concept_map": {},
+    "update_check": "weekly",      # look for a new version: "start", "daily", "weekly", "monthly" or "never"
+    "update_last_check": "",       # kept by the app: time of the last search ...
+    "update_latest": "",           # ... and the new version it found
 }
 
 
@@ -84,8 +87,10 @@ def load_config() -> dict:
 
 
 def save_config(cfg: dict) -> None:
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+    tmp = str(CONFIG_PATH) + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, CONFIG_PATH)  # in one step, so a restart never finds half a file
 
 
 class Cache:

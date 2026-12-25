@@ -55,6 +55,9 @@ jobs:
             python .github/scripts/smoke_gui.py shots/source
           fi
 
+      - name: Update test (small fake programs and a local server)
+        run: python .github/scripts/test_update.py
+
       - name: Build
         run: python build.py
 
@@ -78,6 +81,44 @@ jobs:
           else
             bash launch.sh "$BIN"
           fi
+
+      - name: Update search of the built program
+        run: |
+          # On a copy. The certificate settings lead nowhere, as on a computer that has other folders than this one.
+          mkdir "$RUNNER_TEMP/search"
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            cp "dist/$NAME" "$RUNNER_TEMP/search/"; BIN="$RUNNER_TEMP/search/$NAME"
+          else
+            cp -R "dist/$NAME.app" "$RUNNER_TEMP/search/"; BIN="$RUNNER_TEMP/search/$NAME.app/Contents/MacOS/$NAME"
+          fi
+          OUT=$(SSL_CERT_FILE=/nowhere SSL_CERT_DIR=/nowhere "$BIN" --update || true)
+          echo "$OUT"
+          case "$OUT" in
+            *"latest release"*|*"updated from"*) ;;
+            *"limited number"*) echo "GitHub's limit for this shared address is used up, but the connection works: OK" ;;
+            *) echo "the update search does not work"; exit 1 ;;
+          esac
+
+      - name: Real update (a program that calls itself 0.0.1 installs the published release)
+        if: github.event_name == 'workflow_dispatch'  # a release that was just published has no downloads yet
+        run: |
+          git archive --prefix=old/ HEAD | tar -x -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/old"
+          sed -i.bak 's/^__version__ = .*/__version__ = "0.0.1"/' awcategorizer/__init__.py
+          python build.py
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            BIN="dist/$NAME"
+          else
+            BIN="dist/$NAME.app/Contents/MacOS/$NAME"
+          fi
+          "$BIN" --version | grep "0.0.1"
+          OUT=$("$BIN" --update || true)
+          echo "$OUT"
+          case "$OUT" in
+            *"updated from 0.0.1"*) "$BIN" --version | grep -v "0.0.1" ;;
+            *"limited number"*) echo "GitHub's limit for this shared address is used up: skipped" ;;
+            *) echo "the update did not work"; exit 1 ;;
+          esac
 
       - name: Keep the downloads
         uses: actions/upload-artifact@v5

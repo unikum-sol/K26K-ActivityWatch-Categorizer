@@ -2,4 +2,5 @@
 # icon.png into the macOS .icns icon.
 pyinstaller==6.22.3
 anthropic==2.24.0
+truststore==0.10.5  # HTTPS in the macOS and Linux programs: use the certificates of the system
 pillow==13.0.0  # assets/make_icon.py and the macOS icon
