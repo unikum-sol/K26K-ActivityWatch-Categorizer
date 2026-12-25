@@ -1,6 +1,7 @@
 """Tkinter user interface, designed after the ten aesthetics of joy (see joy.py)."""
 
 import copy
+import gc
 import math
 import os
 import queue
@@ -500,6 +501,16 @@ class App(tk.Tk):
         self.after(100, self.poll)
         self.after(1500, self.after_update)
         self.after(4000, self.search_updates)  # once the first animations are over
+        gc.disable()  # clean_up does it instead
+        self.after(5000, self.clean_up)
+
+    def clean_up(self):
+        """Python's clean-up of closed cards and dialogs, always in this thread. The automatic one runs in any thread:
+        a search thread has to wait for this window to delete their fonts, and if the window is just waiting for that
+        thread, both hang."""
+        if not Motion._active:  # it takes a moment: not during an animation
+            gc.collect()
+        self.after(5000, self.clean_up)
 
     def style(self):
         st = ttk.Style(self)

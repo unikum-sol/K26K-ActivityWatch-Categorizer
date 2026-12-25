@@ -1,18 +1,21 @@
-"""CI smoke test: the window and every kind of dialog open, react and close on this system.
+"""CI smoke test: the window and every kind of dialog open, can be seen, react and close on this system.
 
     python .github/scripts/smoke_gui.py <folder for screenshots>
 
 Needs a display (Linux: run it under xvfb-run); with CI set it saves screenshots (needs Pillow). ActivityWatch does not have to
 run: the app then shows its "not reachable" state, which is fine here. Exit code 0 = all good."""
+import gc
 import os
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
+from tkinter import font as tkfont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from awcategorizer import dialogs, gui, update_ui, updater  # noqa: E402
+from awcategorizer import dialogs, gui, joy, update_ui, updater  # noqa: E402
 
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "shots")
 OUT.mkdir(parents=True, exist_ok=True)
@@ -30,6 +33,18 @@ def shot(name):
         print(f"screenshot {name} failed: {e}")
 
 
+delete_font = tkfont.Font.__del__
+
+
+def watched_delete(font):
+    """Closed cards must be cleaned up by the window's own thread: any other one has to wait for the window, and
+    both hang if the window happens to wait for that thread."""
+    if threading.current_thread() is not threading.main_thread():
+        errors.append(f"a font was cleaned up by {threading.current_thread().name}")
+    delete_font(font)
+
+
+tkfont.Font.__del__ = watched_delete
 updater.due = lambda *a, **kw: False  # no search of its own: the update card is tested with a fake release
 updater.blocked = lambda: None
 app = gui.App()
@@ -40,14 +55,29 @@ def open_dialogs():
     return [w for w in app.winfo_children() if isinstance(w, dialogs._Dialog)]
 
 
+def check_visible(name, d):
+    """The card has to be on the screen, in front of the window. Behind it nobody can answer the card, while the
+    window waits for that answer: the app seems to hang."""
+    for step in ("", ", once the window was raised (Alt+Tab)"):
+        if step:
+            if not joy.WIN:  # elsewhere the card is a normal window and up to the window manager
+                return
+            app.lift()
+        x, y = d.winfo_rootx() + d.winfo_width() // 2, d.winfo_rooty() + d.winfo_height() // 2
+        seen = app.winfo_containing(x, y)
+        if seen is None or seen.winfo_toplevel() is not d:
+            errors.append(f"{name}: the card is hidden{step}; there is {seen}")
+
+
 def then(name, action, wait=1200):
-    """After `wait` ms: screenshot the open dialog, then act on it."""
+    """After `wait` ms: screenshot the open dialog, check that it can be seen, then act on it."""
     def go():
         found = open_dialogs()
         if not found:
             errors.append(f"{name}: no dialog open")
             return
         shot(name)
+        check_visible(name, found[-1])
         action(found[-1])
     app.after(wait, go)
 
@@ -85,9 +115,9 @@ def update_card():
         if d.mode not in steps:
             steps.append(d.mode)
             if d.mode == "news":
-                app.after(900, lambda: (shot("update-news"), d.ok()))
+                app.after(900, lambda: (shot("update-news"), check_visible("update-news", d), d.ok()))
             elif d.mode == "loading":
-                app.after(600, lambda: shot("update-loading"))
+                app.after(600, lambda: (shot("update-loading"), check_visible("update-loading", d)))
         app.after(50, watch)
     app.after(50, watch)
     results["update"] = update_ui.show(app)
@@ -118,13 +148,14 @@ def run():
                        after="Nothing was written. Your categories are unchanged.", ok_text="Got it")
         update_card()
         results["leftover dialogs"] = len(open_dialogs())
+        results["automatic clean-up"] = gc.isenabled()  # see watched_delete
     except Exception:
         errors.append(traceback.format_exc())
     app.after(500, app.destroy)
 
 
 expected = {"confirm ok": True, "confirm cancel": False, "ask_text": "Media > Games", "update": True,
-            "update steps": "looking news loading restarting", "leftover dialogs": 0}
+            "update steps": "looking news loading restarting", "leftover dialogs": 0, "automatic clean-up": False}
 app.after(3000, run)
 app.after(90000, lambda: (errors.append("timeout"), app.destroy()))
 app.mainloop()

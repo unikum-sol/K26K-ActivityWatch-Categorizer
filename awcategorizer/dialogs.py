@@ -4,12 +4,24 @@ On macOS and Linux (no colour-keyed windows there) the same card opens as a smal
 confirm(...) -> bool, inform(...) -> None, ask_text(...) -> str | None. All are modal and keyboard friendly
 (Enter = main button, Esc = cancel, Tab between buttons)."""
 import math
+import os
 import time
 import tkinter as tk
 
 from . import joy
 from .joy import (BG, FONT, FONT_BLACK, FONT_BOLD, GOOD, MONO, WIN, ft, LINE, MUTED, PRIMARY, SURFACE, TEXT, WARN, WARN_LINE,
                   Motion, PillButton, alive, mix, rounded_rect, star)
+
+if WIN:
+    import ctypes
+    from ctypes import wintypes
+    _user32 = ctypes.WinDLL("user32")
+    _user32.GetForegroundWindow.restype = wintypes.HWND
+    _user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    _user32.GetWindow.argtypes, _user32.GetWindow.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
+    _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + 4 * [ctypes.c_int] + [wintypes.UINT]
+    _set_long = getattr(_user32, "SetWindowLongPtrW", _user32.SetWindowLongW)  # the first one: 64 bit only
+    _set_long.argtypes, _set_long.restype = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p], ctypes.c_void_p
 
 KEY = "#010203"          # transparent corners of the card
 DIM = "#2B2D42"          # backdrop colour (the app's text colour), shown at low opacity
@@ -27,6 +39,26 @@ BADGES = {  # kind -> (circle colour, symbol)
 }
 
 
+def _keep_above(window, owner):
+    """Windows: from now on `window` is always directly in front of `owner`, also after switching apps, minimizing
+    or a click on the taskbar. Tk's transient() does not do this for borderless windows. A card that slips behind
+    the window cannot be answered, while the window waits for that answer: the app would seem to hang."""
+    hwnd, below = int(window.wm_frame(), 16), int(owner.wm_frame(), 16)
+    _set_long(hwnd, -8, below)  # GWLP_HWNDPARENT: Windows keeps an owned window above its owner
+    above = _user32.GetWindow(below, 3)  # GW_HWNDPREV: what is in front of the owner now, None: nothing
+    if above != hwnd:  # not simply to the top: it must not cover another program the user has switched to
+        _user32.SetWindowPos(hwnd, above, 0, 0, 0, 0, 0x0213)  # keep size, place, focus and the owner's position
+
+
+def _in_use():
+    """Is the user working in this program right now, not in another one? (Windows only, elsewhere: yes)"""
+    if not WIN:
+        return True
+    pid = wintypes.DWORD()
+    _user32.GetWindowThreadProcessId(_user32.GetForegroundWindow(), ctypes.byref(pid))
+    return pid.value == os.getpid()
+
+
 class _Dialog(tk.Toplevel):
     def __init__(self, app, **content):
         super().__init__(app)
@@ -36,14 +68,14 @@ class _Dialog(tk.Toplevel):
         self.withdraw()
         if app.state() == "iconic":  # a dialog needs the window: bring it back first (no update() here:
             app.deiconify()          # running the event loop mid-construction could start other dialogs)
-        self.transient(app)  # owned by the window: always stays above it, also after switching apps
-        self._focus_tries = 0
-        if WIN:  # borderless round card with transparent corners over a dimmed window
+        self._focus_tries, self._waiting = 0, False
+        if WIN:  # borderless round card with transparent corners over a dimmed window; see _keep_above
             self.overrideredirect(True)
             self.configure(bg=KEY)
             self.attributes("-transparentcolor", KEY)
             self.backdrop = self._make_backdrop()
         else:  # macOS / Linux: a normal window (keeps keyboard focus reliable there), no backdrop
+            self.transient(app)  # stays above the window
             self.resizable(False, False)
             self.configure(bg=SURFACE)
             self.backdrop = None
@@ -162,7 +194,7 @@ class _Dialog(tk.Toplevel):
             self.pop = t
             self._draw_badge()
         self._in.tween("pop", 300, step, easing=lambda t: t)
-        (self.entry or self.ok_btn or self.cancel_btn or self).focus_set()
+        self._main_widget().focus_set()
 
     # ------------------------------------------------------------ helpers
     @staticmethod
@@ -192,7 +224,6 @@ class _Dialog(tk.Toplevel):
     def _make_backdrop(self):
         b = tk.Toplevel(self.app)
         b.overrideredirect(True)
-        b.transient(self.app)
         b.configure(bg=DIM)
         b.attributes("-alpha", 0.0)
         return b
@@ -215,6 +246,10 @@ class _Dialog(tk.Toplevel):
         """Stay centred over the window if it is moved or resized while the dialog is open."""
         if self.closing or not alive(self):
             return
+        if self._waiting and _in_use():  # opened while the user was in another program: now they are back
+            self._waiting = False
+            if not f"{self.tk.call('focus')}.".startswith(f"{self}."):  # unless they clicked something on the card
+                self._take_keyboard()
         area = self._area()
         if area != self._last_area and Motion._active.get((id(self._in), "in")) is None:
             self._last_area = area
@@ -258,9 +293,12 @@ class _Dialog(tk.Toplevel):
         self._opened = time.perf_counter()
         self._in = Motion(self)
         self._place(14 if WIN else 0)
+        if WIN and Motion.enabled:
+            self.attributes("-alpha", 0.0)  # before it appears, so it cannot flash up
         self.deiconify()
-        if self.backdrop is not None:
-            self.lift(self.backdrop)
+        if self.backdrop is not None:  # window < backdrop < card
+            _keep_above(self.backdrop, self.app)
+            _keep_above(self, self.backdrop)
         if Motion.enabled:
             self.attributes("-alpha", 0.0)
 
@@ -295,8 +333,18 @@ class _Dialog(tk.Toplevel):
             if self._focus_tries < 40 and not self.closing:
                 self.after(50, self._focus)
                 return
+        self._waiting = not _in_use()
+        if self._waiting:  # do not jump in front of another program; _follow notices when the user comes back
+            self._main_widget().focus_set()
+        else:
+            self._take_keyboard()
+
+    def _main_widget(self):
+        return self.entry or self.ok_btn or self.cancel_btn or self
+
+    def _take_keyboard(self):
         self.focus_force()
-        (self.entry or self.ok_btn or self.cancel_btn or self).focus_set()
+        self._main_widget().focus_set()
 
     ARM_SECONDS = 0.35
     REPEAT_GAP = 0.15
